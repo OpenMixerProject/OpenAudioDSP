@@ -76,12 +76,16 @@ void spdifConnectLossIsr(int sig) {
 }
 
 // ISR is called once on first falling edge of FrameSync
+// called straight from app_IVT.s. It calls into systemSportInit(), so the loop stack has to be saved as well
 #pragma section("seg_int_code")
-void misc0ISR(int sig) {
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+#pragma flush_restore_loop_stack
+extern "C" void misc0ISR(void) {
 	systemSportInit();
 
 	// make sure, that this ISR is called only once
-	adi_int_UninstallHandler(ADI_CID_P0I);
+	sysreg_bit_clr(sysreg_IMASK, P0I);
 
 	// disable MISC0 interrupt
 	*pDAI_IRPTL_PRI &= ~DAI_INT_28; // DAI Interrupt Priority Register
@@ -115,20 +119,16 @@ int main() {
 	systemPcgInit();
 	systemSpdifTxInit();
 
-	// install interrupt handlers (see Processor Hardware Reference v2.2 page B-5)
-	adi_int_InstallHandler(ADI_CID_P1I, (ADI_INT_HANDLER_PTR)spiISR, 0, true); // SPI Interrupt (called on new SPI-data)
-	//adi_int_InstallHandler(ADI_CID_P3I, (ADI_INT_HANDLER_PTR)audioRxISR, 0, true); // SPORT1 Interrupt (called on new audio-data)
-	adi_int_InstallHandler(ADI_CID_P4I, (ADI_INT_HANDLER_PTR)audioRxISR, 0, true); // SPORT3 Interrupt (called on new audio-data)
-	//adi_int_InstallHandler(ADI_CID_P8I, (ADI_INT_HANDLER_PTR)nan, 0, true); // SPORT4 Interrupt
-	//adi_int_InstallHandler(ADI_CID_P5I, (ADI_INT_HANDLER_PTR)nan, 0, true); // SPORT5 Interrupt
-	//adi_int_InstallHandler(ADI_CID_P16I, (ADI_INT_HANDLER_PTR)audioSpdifTxXlrISR, 0, true); // SPORT6 Interrupt (called when new data for SPDIF is requested)
-	//adi_int_InstallHandler(ADI_CID_TMZHI, timerIsr, (void *)&timerCounter, true); // iid - high priority core timer. Use "ADI_CID_TMZLI" for low priority
-	adi_int_InstallHandler(ADI_CID_P0I, (ADI_INT_HANDLER_PTR)misc0ISR, 0, true); // MISCA0 Interrupt on P0I or P12I
+	// the handlers sit directly in the interrupt vector table (app_IVT.s), here we only unmask them
+	// (see Processor Hardware Reference v2.2 page B-5). Other sources (SPORT1/4/5/6, core timer)
+	// would need their own INT_JUMP entry in app_IVT.s first
+	sysreg_bit_set(sysreg_IMASK, P0I | P1I | P4I); // P0I: MISCA0 (first FrameSync), P1I: SPI, P4I: SPORT3 (new audio-data)
 
 	// enable interrupts
 	*pDAI_IRPTL_PRI |= DAI_INT_28; // DAI Interrupt Priority Register
 	*pDAI_IRPTL_FE |= DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
 	*pDAI_IMASK_FE |= DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+	sysreg_bit_set(sysreg_MODE1, IRPTEN);
 
 	// turn-off LED
 	sysreg_bit_set(sysreg_FLAGS, FLG7);

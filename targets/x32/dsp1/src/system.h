@@ -13,6 +13,5 @@ void systemPllInit(void);
 void systemExternalMemoryInit(void);
 void systemSruInit(void);
 void systemSportInit(void);
-void audioRxISR(uint32_t iid, void *handlerarg);
 
 #endif

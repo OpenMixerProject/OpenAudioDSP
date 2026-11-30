@@ -216,7 +216,10 @@ void spiDmaEnd(void) {
     spiCoreRxBegin();
 }
 
-void spiISR(int sig) {
+// called straight from the interrupt vector table (app_IVT.s), no ADI dispatcher in between
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+extern "C" void spiISR(void) {
 	// this interrupt is called either when the DMA transfer to SPI Master is completed
 	// or when data is available via Core-Mode (SPIRX is full). In this case this interrupt is active 1 PCLK after RXS is set
 

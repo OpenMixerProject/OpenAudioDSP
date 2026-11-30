@@ -5,7 +5,7 @@
 
 #pragma optimize_for_speed
 
-bool bufferSwitch = false;
+volatile bool bufferSwitch = false;
 #pragma align 8
 int audioRxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE] = {0};
 #pragma align 8
@@ -31,7 +31,10 @@ void audioIoInit(void) {
 	}
 }
 
-void audioRxISR(uint32_t iid, void *handlerarg) {
+// called straight from the interrupt vector table (app_IVT.s), no ADI dispatcher in between
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+void audioRxISR(void) {
 	bufferSwitch = !bufferSwitch;
 	audioReady = true;
 	audioGlitchDetected = audioProcess;

@@ -23,7 +23,6 @@ void systemSpdifTxInit(void);
 
 void systemCrash(void);
 
-void audioRxISR(uint32_t iid, void *handlerarg);
 void audioSpdifTxXlrISR(uint32_t iid, void *handlerarg);
 
 #ifdef __cplusplus
