@@ -76,6 +76,14 @@ void openx32Init(void)
 	{
 		dsp.eqActive[ch] = false;
 	}
+
+	// mixbus sends are pre-fader until OMC sends the real tap points
+	for (int bus = 0; bus < MAX_MIXBUS; bus++) {
+		for (int ch = 0; ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); ch++) {
+			dsp.channelSendMixbusTapPoint[bus][ch] = TAP_PRE_FADER;
+		}
+	}
+	dsp.mixbusSendsNotPreFader = 0;
 }
 
 // ISR is called once on first falling edge of FrameSync

@@ -114,9 +114,11 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			if (valueCount == 2) {
 				switch (index) {
 					case 0: // ChannelSend-TapPoint
-						if (channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)) {
+						if ((channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)) || (intValues[0] >= MAX_MIXBUS) || (intValues[1] > TAP_POST_FADER)) {
 							return;
 						}
+						// keep track of non-pre-fader sends, as long as there are none the mixbus uses its fast path
+						dsp.mixbusSendsNotPreFader += (intValues[1] != TAP_PRE_FADER) - (dsp.channelSendMixbusTapPoint[intValues[0]][channel] != TAP_PRE_FADER);
 						dsp.channelSendMixbusTapPoint[intValues[0]][channel] = intValues[1];
 						break;
 					#if DEBUG_DISABLE_MATRIX == 0
