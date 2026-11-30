@@ -30,10 +30,16 @@ class fxChorus : public fx {
     	int _delayLineHeadA;
     	int _delayLineHeadB;
 
-    	float _lfoPhaseA;
-    	float _lfoPhaseB;
-    	float _phaseIncA;
-    	float _phaseIncB;
+    	// the LFOs are rotating phasors (re, im), the LFO value is im = sin(phase)
+    	float _lfoReA;
+    	float _lfoImA;
+    	float _lfoReB;
+    	float _lfoImB;
+    	// rotation per sample: cos/sin of 2*pi*f/fs, precalculated by OMC
+    	float _lfoStepCosA;
+    	float _lfoStepSinA;
+    	float _lfoStepCosB;
+    	float _lfoStepSinB;
 };
 
 #endif /* FXCHORUS_H_ */
