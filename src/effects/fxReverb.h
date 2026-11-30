@@ -42,6 +42,7 @@
 typedef struct {
 	float* memory;
 	int delayLineTailOffset; // tail will be calculated relative to head: tail = (head - tailOffset)
+	float delayPosition; // random position (0..1) within its delay range, chosen once in the constructor
 	bool flipPolarities;
 } sDiffusor;
 

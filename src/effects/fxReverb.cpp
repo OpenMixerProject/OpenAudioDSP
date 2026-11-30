@@ -309,6 +309,19 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 		_delay[c].head = 0;
 	}
 
+	// pick the random diffusor positions and polarities only once. If we did this on every
+	// parameter change, the diffusion would sound different after each change
+	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
+		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
+			#if FX_REVERB_ALTERNATIVE_RND == 0
+				_diffusor[d][c].delayPosition = randomInRange(0.0f, 1.0f);
+			#else
+				_diffusor[d][c].delayPosition = randomInRangeAlt(&rr, 0.0f, 1.0f);
+			#endif
+			_diffusor[d][c].flipPolarities = rand() % 2;
+		}
+	}
+
 	//setParameters(150.0f, 3.0f, 14000.0f, 1.0f, 0.25f); // roomSizeMs, rt60 (time to fall to -60dB), feedback lowpass frequency, dry, wet
 	float defaultParameter[6] = {0.595662143529010460509f, 0.64696691629948498570967f, 1.0f, 0.25f, 150.0f, 7200};
 	rxData(defaultParameter, 6);
@@ -350,12 +363,7 @@ void fxReverb::setParameters(float roomSizeMs, float rt60, float feedbackLowPass
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
 			float rangeLow = diffusionDelaySamplesRange * (float)c / (float)FX_REVERB_INT_CHAN;
 			float rangeHigh = diffusionDelaySamplesRange * (float)(c + 1) / (float)FX_REVERB_INT_CHAN;
-			#if FX_REVERB_ALTERNATIVE_RND == 0
-				_diffusor[d][c].delayLineTailOffset = randomInRange(rangeLow, rangeHigh);
-			#else
-				_diffusor[d][c].delayLineTailOffset = randomInRangeAlt(&rr, rangeLow, rangeHigh);
-			#endif
-			_diffusor[d][c].flipPolarities = rand() % 2;
+			_diffusor[d][c].delayLineTailOffset = rangeLow + _diffusor[d][c].delayPosition * (rangeHigh - rangeLow);
 		}
 	}
 
@@ -385,12 +393,7 @@ void fxReverb::rxData(float data[], int len) {
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
 			float rangeLow = diffusionDelaySamplesRange * (float)c / (float)FX_REVERB_INT_CHAN;
 			float rangeHigh = diffusionDelaySamplesRange * (float)(c + 1) / (float)FX_REVERB_INT_CHAN;
-			#if FX_REVERB_ALTERNATIVE_RND == 0
-				_diffusor[d][c].delayLineTailOffset = randomInRange(rangeLow, rangeHigh);
-			#else
-				_diffusor[d][c].delayLineTailOffset = randomInRangeAlt(&rr, rangeLow, rangeHigh);
-			#endif
-			_diffusor[d][c].flipPolarities = rand() % 2;
+			_diffusor[d][c].delayLineTailOffset = rangeLow + _diffusor[d][c].delayPosition * (rangeHigh - rangeLow);
 		}
 	}
 
