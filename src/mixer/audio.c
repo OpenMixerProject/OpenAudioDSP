@@ -784,7 +784,7 @@ void audioProcessData(void)
 
 			if (sendGain == 0.0f) continue;
 
-			float* src = &audioBuffer[taps[MAX_MIXBUS + i_ch]][DSP_BUF_IDX_MIXBUS + i_ch][0];
+			float* src = &audioBuffer[taps[MAX_MIXBUS + i_ch]][DSP_BUF_IDX_MAINLEFT + i_ch][0];
 
 			#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER)
 			#pragma vector_for
