@@ -56,8 +56,8 @@ fxTransientshaper::fxTransientshaper(int fxSlot, float* bufIn[], float* bufOut[]
 	_kFast = 0.02061781866875983f;
 	_kMed = 0.0013879248290916f;
 	_kSlow = 0.00013887924427367f;
-	_attack = 3.0;
-	_sustain = 1.0;
+	_attackMinusOne = 2.0f; // attack = 3.0
+	_sustainMinusOne = 0.0f; // sustain = 1.0
 	_delayLineTailOffset = 48;
 
 	// internal variables
@@ -81,8 +81,8 @@ void fxTransientshaper::setParameters(float timeFast, float timeMed, float timeS
 	_kFast = ms_to_k(timeFast, _sampleRate); // attack-envelope: 0.05 = softer response, 0.2 = fast on steep edges
 	_kMed = ms_to_k(timeMed, _sampleRate);
 	_kSlow = ms_to_k(timeSlow, _sampleRate); // sustain-envelope: 0.05 = short boost, 0.001 = wide punch
-	_attack = attack; // amount of the attack: <1 = less attack, 1 = Neutral, >1 = more attack
-	_sustain = sustain; // amount of the sustain: <1 = less sustain, 1 = Neutral, >1 = more sustain
+	_attackMinusOne = attack - 1.0f; // amount of the attack: <1 = less attack, 1 = Neutral, >1 = more attack
+	_sustainMinusOne = sustain - 1.0f; // amount of the sustain: <1 = less sustain, 1 = Neutral, >1 = more sustain
 
 	if (delayMs < FX_TRANSIENTSHAPER_DELAY_MS_MAX) {
 		_delayLineTailOffset = (delayMs * _sampleRate * 0.001f); // 1ms
@@ -96,8 +96,8 @@ void fxTransientshaper::rxData(float data[], int len) {
 	_kFast = data[0];
 	_kMed = data[1];
 	_kSlow = data[2];
-	_attack = data[3];
-	_sustain = data[4];
+	_attackMinusOne = data[3]; // attack - 1
+	_sustainMinusOne = data[4]; // sustain - 1
 	_delayLineTailOffset = data[5];
 }
 
@@ -135,12 +135,12 @@ void fxTransientshaper::process() {
 			// Step 2.1: attack-gain: compare fast-envelope with medium-envelope
 			// so it reacts only on the very first attack-front
 			float attackRatio = _envelopeFast / _envelopeMed;
-			float attackGain = 1.0f + (attackRatio - 1.0f) * (_attack - 1.0f);
+			float attackGain = 1.0f + (attackRatio - 1.0f) * _attackMinusOne;
 
 			// Step 2.2: sustain-gain: compares medium-envelope with slow-envelope
 			// so it reacts only on the wide decay of the sound
 			float sustainRatio = _envelopeMed / _envelopeSlow;
-			float sustainGain = 1.0f + (sustainRatio - 1.0f) * (_sustain - 1.0f);
+			float sustainGain = 1.0f + (sustainRatio - 1.0f) * _sustainMinusOne;
 
 			// Step 2.3: calculate new gain-factor
 			transientGain = attackGain * sustainGain;

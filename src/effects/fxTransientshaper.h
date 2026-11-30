@@ -20,8 +20,8 @@ class fxTransientshaper : public fx {
 
         float* _delayLine;
 
-    	float _attack;
-    	float _sustain;
+    	float _attackMinusOne; // attack - 1, precalculated by OMC
+    	float _sustainMinusOne; // sustain - 1, precalculated by OMC
 
     	float _kFast;
     	float _kMed;
