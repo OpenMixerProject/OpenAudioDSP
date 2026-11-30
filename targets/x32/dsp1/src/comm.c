@@ -256,7 +256,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			}
 
 			if (valueCount == 6) {
-				dsp.dspChannelGate[channel].value_threshold = floatValues[0];
+				dsp.dspChannelGate[channel].value_threshold_squared = floatValues[0]; // OMC sends threshold^2
 				dsp.dspChannelGate[channel].value_gainmin = floatValues[1];
 				dsp.dspChannelGate[channel].value_coeff_attack = floatValues[2];
 				dsp.dspChannelGate[channel].value_hold_ticks = floatValues[3];
