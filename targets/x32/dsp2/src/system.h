@@ -18,7 +18,6 @@ void systemExternalMemoryInit(void);
 
 void systemPcgInit(void);
 void systemSruInit(void);
-void systemSportInit(void);
 void systemSpdifTxInit(void);
 
 void systemCrash(void);

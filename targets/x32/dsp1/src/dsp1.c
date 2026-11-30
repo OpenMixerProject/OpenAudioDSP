@@ -86,19 +86,6 @@ void openx32Init(void)
 	dsp.mixbusSendsNotPreFader = 0;
 }
 
-// ISR is called once on first falling edge of FrameSync, straight from app_IVT.s
-// it calls into systemSportInit(), so the loop stack has to be saved as well
-#pragma interrupt_complete
-#pragma save_restore_simd_40_bits
-#pragma flush_restore_loop_stack
-void misc0ISR(void)
-{
-	systemSportInit();
-
-	// make sure, that this ISR is called only once
-	sysreg_bit_clr(sysreg_IMASK, P0I);
-}
-
 int main()
 {
 	// initialize all components

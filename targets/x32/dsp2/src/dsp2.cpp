@@ -75,34 +75,6 @@ void spdifConnectLossIsr(int sig) {
 	*pDIRCTL &= ~DIR_PLLDIS; // re-enable PLL
 }
 
-// ISR is called once on first falling edge of FrameSync
-// called straight from app_IVT.s. It calls into systemSportInit(), so the loop stack has to be saved as well
-#pragma section("seg_int_code")
-#pragma interrupt_complete
-#pragma save_restore_simd_40_bits
-#pragma flush_restore_loop_stack
-extern "C" void misc0ISR(void) {
-	systemSportInit();
-
-	// make sure, that this ISR is called only once
-	sysreg_bit_clr(sysreg_IMASK, P0I);
-
-	// disable MISC0 interrupt
-	*pDAI_IRPTL_PRI &= ~DAI_INT_28; // DAI Interrupt Priority Register
-	*pDAI_IRPTL_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
-	*pDAI_IMASK_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
-
-
-/*
-	// install new interrupt handler to detect connection-losses of the SPDIF-input
-	adi_int_InstallHandler(ADI_CID_P0I, (ADI_INT_HANDLER_PTR)spdifConnectLossIsr, 0, true); // MISCA0 Interrupt on P0I or P12I
-	// enable regular interrupt for SPDIF-connection-loss
-	*pDAI_IRPTL_PRI |= DIR_NOSTREAM_INT; // DAI Interrupt Priority Register
-	*pDAI_IRPTL_FE |= DIR_NOSTREAM_INT; // DAI Rising Edge Interrupt Latch Register
-	*pDAI_IMASK_FE |= DIR_NOSTREAM_INT; // DAI Rising Edge Interrupt Latch Register
-*/
-}
-
 #pragma section("seg_int_code")
 int main() {
 	// initialize all components
