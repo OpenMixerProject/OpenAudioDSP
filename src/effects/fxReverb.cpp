@@ -340,6 +340,7 @@ void fxReverb::setParameters(float roomSizeMs, float rt60, float feedbackLowPass
 	_delayLowPassCoeff = (2.0f * M_PI * feedbackLowPassFreq) / (_sampleRate + 2.0f * M_PI * feedbackLowPassFreq); // 7kHz = 43982,297150257105338477007365913 / 91982,297150257105338477007365913 <- alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c) = (2 * pi * 7000Hz) / (48000Hz + 2 * pi * 7000Hz)
 	_dry = dry;
 	_wet = wet;
+	_scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
 
 	float diffusionMs = _roomSizeMs;
 	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
@@ -374,6 +375,7 @@ void fxReverb::rxData(float data[], int len) {
 	_delayLowPassCoeff = data[1];
 	_dry = data[2];
 	_wet = data[3];
+	_scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN); // only changes with the parameter, so not per sample
 
 	float diffusionMs = data[4];
 	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
@@ -629,9 +631,8 @@ void fxReverb::process() {
 				float sumL = (verb0 + verb2) + (verb4 + verb6);
 				float sumR = (verb1 + verb3) + (verb5 + verb7);
 
-				float scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
-				_bufOut[0][s] = (inL * _dry) + (sumL * scaledWet);
-				_bufOut[1][s] = (inR * _dry) + (sumR * scaledWet);
+				_bufOut[0][s] = (inL * _dry) + (sumL * _scaledWet);
+				_bufOut[1][s] = (inR * _dry) + (sumR * _scaledWet);
 			#else
 				// take fxOutput 1/2 as left/right-channel directly
 				_bufOut[0][s] = (inL * _dry) + (_fxBufOutput[0] * _wet);
@@ -648,9 +649,8 @@ void fxReverb::process() {
 					sumR += _fxBufOutput[c + 1];
 				}
 
-				float scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
-				_bufOut[0][s] = (inL * _dry) + (sumL * scaledWet);
-				_bufOut[1][s] = (inR * _dry) + (sumR * scaledWet);
+				_bufOut[0][s] = (inL * _dry) + (sumL * _scaledWet);
+				_bufOut[1][s] = (inR * _dry) + (sumR * _scaledWet);
 			#else
 				// take fxOutput 1/2 as left/right-channel directly
 				_bufOut[0][s] = (inL * dry) + (_fxBufOutput[0] * wet);

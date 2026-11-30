@@ -82,6 +82,7 @@ class fxReverb : public fx {
 
     	float _dry;
     	float _wet;
+    	float _scaledWet; // _wet * (2 / FX_REVERB_INT_CHAN) for the stereo mixdown
 
     	// temporary storages
     	float _fxBuf[FX_REVERB_INT_CHAN];
