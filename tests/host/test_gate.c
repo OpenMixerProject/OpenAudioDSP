@@ -101,9 +101,33 @@ static void test_attack_hold_release(void) {
     }
 }
 
+static void test_closed_gate_uses_gainmin(void) {
+    /* A -12 dB range must leave the closed gate at 0.25, not at silence. */
+    float samples[1][OPENAUDIODSP_GATE_BLOCK_SAMPLES];
+    sGate settings = {true, 0.25f, 0.25f, 1.0f, 0.0f, 1.0f};
+    sGateState state = {1.0f, 0};
+
+    for (int sample = 0; sample < OPENAUDIODSP_GATE_BLOCK_SAMPLES; sample++) {
+        samples[0][sample] = 0.125f;
+    }
+    gateProcessBatch(samples, &settings, &state, 1);
+    assert(state.envelope == 0.25f && state.holdTimer == 0);
+    for (int sample = 0; sample < OPENAUDIODSP_GATE_BLOCK_SAMPLES; sample++) {
+        assert(samples[0][sample] == 0.125f * 0.25f);
+    }
+
+    /* Reopening still attacks towards unity gain. */
+    for (int sample = 0; sample < OPENAUDIODSP_GATE_BLOCK_SAMPLES; sample++) {
+        samples[0][sample] = 1.0f;
+    }
+    gateProcessBatch(samples, &settings, &state, 1);
+    assert(state.envelope == 1.0f);
+}
+
 int main(void) {
     test_rms_bypass_and_ranges();
     test_attack_hold_release();
+    test_closed_gate_uses_gainmin();
     puts("Gate batch tests passed");
     return 0;
 }

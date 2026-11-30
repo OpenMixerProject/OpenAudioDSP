@@ -27,7 +27,8 @@ void gateProcessBatch(float samples[][OPENAUDIODSP_GATE_BLOCK_SAMPLES],
         meanSquare *= 0.0625f;
 
         // compare in the power domain, so we don't need a sqrtf() per channel and block
-        float targetGainLinear = (meanSquare < thresholdSquared) ? 0.0f : 1.0f;
+        // a closed gate attenuates down to gainmin (the configured range), not to silence
+        float targetGainLinear = (meanSquare < thresholdSquared) ? settings[channel].value_gainmin : 1.0f;
         float coeff = 0.0f;
 
         if (targetGainLinear > env) {
