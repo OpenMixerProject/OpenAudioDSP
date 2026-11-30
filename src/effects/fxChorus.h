@@ -35,6 +35,11 @@ class fxChorus : public fx {
     	float _lfoImA;
     	float _lfoReB;
     	float _lfoImB;
+    	// last start phases we got from OMC, so other parameter changes don't reset the LFOs
+    	float _startReA;
+    	float _startImA;
+    	float _startReB;
+    	float _startImB;
     	// rotation per sample: cos/sin of 2*pi*f/fs, precalculated by OMC
     	float _lfoStepCosA;
     	float _lfoStepSinA;

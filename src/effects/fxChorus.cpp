@@ -52,6 +52,10 @@ fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 	_lfoImA = 0.9974949866040544f;
 	_lfoReB = -0.0291995223012888f; // phase 1.6
 	_lfoImB = 0.9995736030415051f;
+	_startReA = _lfoReA;
+	_startImA = _lfoImA;
+	_startReB = _lfoReB;
+	_startImB = _lfoImB;
 	_lfoStepCosA = 1.0f; // no modulation until OMC sends the LFO frequency
 	_lfoStepSinA = 0.0f;
 	_lfoStepCosB = 1.0f;
@@ -109,10 +113,20 @@ void fxChorus::rxData(float data[], int len) {
 	_depthB = data[1];
 	_delayLineBaseLengthA = (int)data[2];
 	_delayLineBaseLengthB = (int)data[3];
-	_lfoReA = data[4]; // cos(phaseA)
-	_lfoImA = data[5]; // sin(phaseA)
-	_lfoReB = data[6]; // cos(phaseB)
-	_lfoImB = data[7]; // sin(phaseB)
+	// only jump to the start phase if it really changed. OMC sends the whole set on every
+	// parameter change, and resetting the running LFO each time gave an audible click
+	if ((data[4] != _startReA) || (data[5] != _startImA)) {
+		_startReA = data[4]; // cos(phaseA)
+		_startImA = data[5]; // sin(phaseA)
+		_lfoReA = _startReA;
+		_lfoImA = _startImA;
+	}
+	if ((data[6] != _startReB) || (data[7] != _startImB)) {
+		_startReB = data[6]; // cos(phaseB)
+		_startImB = data[7]; // sin(phaseB)
+		_lfoReB = _startReB;
+		_lfoImB = _startImB;
+	}
 	_lfoStepCosA = data[8];
 	_lfoStepSinA = data[9];
 	_lfoStepCosB = data[10];
