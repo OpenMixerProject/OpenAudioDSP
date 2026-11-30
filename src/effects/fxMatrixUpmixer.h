@@ -24,6 +24,7 @@ class fxMatrixUpmixer : public fx {
         int _delayLineBufferSize;
         float* _delayLine;
     	int _delayLineHead;
+    	int _delayBackSamples; // FX_MATRIXUPMIXER_DELAYBACK_MS in samples
 
     	float _lowPassSubState;
     	float _lowPassSubCoeff;

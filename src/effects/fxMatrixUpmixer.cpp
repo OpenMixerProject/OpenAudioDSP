@@ -65,6 +65,7 @@ fxMatrixUpmixer::fxMatrixUpmixer(int fxSlot, float* bufIn[], float* bufOut[], in
 
 	// set internal parameters
 	_delayLineHead = 0;
+	_delayBackSamples = (int)(FX_MATRIXUPMIXER_DELAYBACK_MS * _sampleRate / 1000); // calculated once here instead of every block
 
 	_lowPassSubState = 0;
 	_lowPassSubCoeff = 0.01609904178227480397989f; // 125Hz = 785.398163397448 / 48785.398163397448 <- alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c) = (2 * pi * 125Hz) / (48000Hz + 2 * pi * 125Hz)
@@ -119,7 +120,7 @@ void fxMatrixUpmixer::process() {
 		}
 	}
 	// read surround_signal from delay line
-	int tail = _delayLineHead - (FX_MATRIXUPMIXER_DELAYBACK_MS * _sampleRate / 1000); // here we set the delay in milliseconds
+	int tail = _delayLineHead - _delayBackSamples; // delay to the back-surround channels
 	while (tail < 0) {
 		tail += FX_MATRIXUPMIXER_BUFFER_SIZE;
 	}
