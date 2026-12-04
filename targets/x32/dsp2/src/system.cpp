@@ -376,8 +376,8 @@ void systemSportInit() {
 	*pSPCTL0 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
 	*pSPCTL2  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL2 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
-	// configure I2S transmitter
-	*pSPCTL4  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	// configure I2S transmitter : std philips i2s
+	*pSPCTL4  = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A | SPTRAN;
 
 	// configure TDM8 receiver
 	// SPEN_A 	Channel A enabled
@@ -390,8 +390,8 @@ void systemSportInit() {
 	*pSPCTL1 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
 	*pSPCTL3  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL3 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
-	// configure I2S receiver
-	*pSPCTL5  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	// configure I2S receiver (std philips i2s)
+	*pSPCTL5  = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A;
 
 	// configure DMA memory
 	// chained DMA is used to autoinitialize next DMA in line
@@ -420,8 +420,6 @@ void systemSportInit() {
 	*pSPMCTL1 = NCH7 | MFD1; // set to 8 channels | multichannel mode 1 cycle frame sync delay
 	*pSPMCTL2 = NCH7 | MFD1; // set to 8 channels | multichannel mode 1 cycle frame sync delay
 	*pSPMCTL3 = NCH7 | MFD1; // set to 8 channels | multichannel mode 1 cycle frame sync delay
-	*pSPMCTL4 = NCH1 | MFD1; // set to 2 channels | multichannel mode 1 cycle frame sync delay
-	*pSPMCTL5 = NCH1 | MFD1; // set to 2 channels | multichannel mode 1 cycle frame sync delay
 
 	// enable transmit channels 0-39 (see Processor Hardware Reference v2.2 page 7-38)
 	*pMT0CS0 = 0x0000FFFF; // SPORT 0 multichannel tx select, select channels 15-0 of 31 - 0
@@ -444,10 +442,8 @@ void systemSportInit() {
 	// enable multichannel operation (SPORT mode and DMA in standby and ready)
 	*pSPMCTL0 |= MCEA | MCEB;	// Sender A/B for FX OUT0/1
 	*pSPMCTL2 |= MCEA;			// Sender A for FX PLAY OUT
-	*pSPMCTL4 |= MCEA;			// Sender A for MCUREC
 	*pSPMCTL1 |= MCEA | MCEB;	// Receiver A/B for FX IN0/1
 	*pSPMCTL3 |= MCEA;			// Receiver A for FX REC IN
-	*pSPMCTL5 |= MCEA;			// Receiver A for MCUPLAY
 
 	// enable SPORT
 	*pSPCTL0 |= SPEN_A | SPEN_B;

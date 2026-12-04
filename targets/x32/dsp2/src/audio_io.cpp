@@ -44,6 +44,10 @@ void audioIoInit(void) {
 	}
 }
 
+int audioIoLinuxRxFrame(void) {
+	return ((int)*pIISP5A - (int)&audioLinuxRxBuf[0]) >> 1;
+}
+
 void audioIoBeginBlock(void) {
 	spdifSamplePointer = 0;
 	spdifLeftChannel = true;

@@ -17,6 +17,7 @@ extern "C" {
 void audioIoInit(void);
 /* Reset any target-specific side-channel cursors when a block is received. */
 void audioIoBeginBlock(void);
+int audioIoLinuxRxFrame(void);
 
 #ifdef __cplusplus
 }
