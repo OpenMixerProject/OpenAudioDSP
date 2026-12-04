@@ -103,10 +103,13 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		case 'a': // Auxiliary
 			switch (channel) {
 				case 'o':
-					// set sine-wave-frequency for both oscillators
-					if (valueCount == 4) {
-						memcpy(&dsp.oscillatorFreq[0], &floatValues[0], 2 * sizeof(float));
-						memcpy(&dsp.oscillatorVolume[0], &floatValues[2], 2 * sizeof(float));
+					// set both oscillators: cos/sin of the phase step 2*pi*f/fs and the volume
+					if (valueCount == 6) {
+						for (int i_osc = 0; i_osc < 2; i_osc++) {
+							dsp.oscillatorStepCos[i_osc] = floatValues[i_osc * 2];
+							dsp.oscillatorStepSin[i_osc] = floatValues[i_osc * 2 + 1];
+							dsp.oscillatorVolume[i_osc] = floatValues[4 + i_osc];
+						}
 					}
 					break;
 				case 42:

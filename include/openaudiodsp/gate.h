@@ -10,12 +10,13 @@
 extern "C" {
 #endif
 
-/* Existing control values; threshold is linear in the input sample scale.
- * gainmin is retained for control compatibility but is not used by this gate.
+/* Existing control values; threshold_squared is the squared linear threshold in
+ * the input sample scale, so the block mean square is compared without sqrtf().
+ * gainmin is the linear gain of the closed gate (the configured range), in [0, 1].
  * hold_ticks is converted to int on attack and counts blocks, not samples. */
 typedef struct {
     bool value_enable;
-    float value_threshold;
+    float value_threshold_squared;
     float value_gainmin;
     float value_coeff_attack;
     float value_hold_ticks;

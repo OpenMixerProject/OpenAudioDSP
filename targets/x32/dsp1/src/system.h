@@ -12,7 +12,5 @@ extern int audioRx_tcb[8][BUFFER_COUNT][4];
 void systemPllInit(void);
 void systemExternalMemoryInit(void);
 void systemSruInit(void);
-void systemSportInit(void);
-void audioRxISR(uint32_t iid, void *handlerarg);
 
 #endif

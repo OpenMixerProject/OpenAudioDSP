@@ -280,7 +280,15 @@ void systemSruInit(void) {
 	SRU(LOW, DPI_PBEN04_I); 		// set to input
 }
 
-void systemSportInit() {
+// ISR for the first falling edge of the FrameSync, called once and straight from app_IVT.s.
+// It sets up the SPORTs itself instead of calling a function: an ISR that calls anything
+// makes the compiler save every register and the loop stack, which tripled its size
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+void misc0ISR(void) {
+	// make sure, that this ISR is called only once
+	sysreg_bit_clr(sysreg_IMASK, P0I);
+
 	// see Processor Hardware Reference v2.2 page 7-57
 
 	// clear multi-channel control-registers

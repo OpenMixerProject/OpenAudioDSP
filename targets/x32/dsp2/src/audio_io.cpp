@@ -53,10 +53,14 @@ void audioIoBeginBlock(void) {
 	spdifLeftChannel = true;
 }
 
-void audioRxISR(uint32_t iid, void *handlerarg) {
+// called straight from the interrupt vector table (app_IVT.s), no ADI dispatcher in between
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+extern "C" void audioRxISR(void) {
 	if (audioProcessing) {
+		// systemCrash() is empty at the moment. Calling a function from here would make the
+		// compiler save every register on each audio block
 		audioGlitchCounter++;
-		systemCrash();
 	}
 	audioReady = 1;
 }

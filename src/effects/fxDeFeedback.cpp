@@ -119,8 +119,23 @@ void fxDeFeedback::process() {
 	// has to be 0 when we want normal audio
     float current_mu = ai_decision * MU_MAX;
 
+	// energy of the history the first sample gets predicted from
+	float energy = 0;
+	for (int i = 0; i < TAPS; i++) {
+		float h = _history[i + (SAMPLES_IN_BUFFER - 1)];
+		energy += h * h;
+	}
+
 	#pragma loop_count(SAMPLES_IN_BUFFER)
     for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+        // the history window moves one sample further with every sample, so just add
+        // the sample that came in and drop the one that fell out instead of summing up all TAPS again
+        if (s > 0) {
+            float hIn = _history[SAMPLES_IN_BUFFER - 1 - s];
+            float hOut = _history[TAPS + SAMPLES_IN_BUFFER - 1 - s];
+            energy += (hIn * hIn) - (hOut * hOut);
+        }
+
         // Step 2: simple FIR Filter for prediction
         float pred = 0;
         for(int i = 0; i < TAPS; i++) {
@@ -131,14 +146,7 @@ void fxDeFeedback::process() {
         _bufOut[0][s] = error;
 
         // Step 3: NLMS Update (Energy-Normalizing for stability)
-        float energy = 0;
-        for(int i = 0; i < TAPS; i++) {
-            float h = _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
-            energy += h * h;
-        }
-        energy += 0.01f; // small bias to prevent a DIV/0
-
-        float step = current_mu / energy;
+        float step = current_mu / (energy + 0.01f); // small bias to prevent a DIV/0
 
         // Step 4: update of the weights
 		#pragma loop_count(TAPS)
@@ -167,19 +175,10 @@ void fxDeFeedback::process() {
 		// slow release of filter
 		_envelope += 0.01f * (targetGain - _envelope);
 	}
+	// damp the output during feedback, rescale back to 32-bit and copy it to the second channel
     for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[0][s] *= _envelope; // hard damping during feedback
-    }
-
-
-
-	// rescale back to 32-bit
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[0][s] *= 2147483647.0f;
-    }
-
-	// copy data to second channel
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[1][s] = _bufOut[0][s];
+        float out = (_bufOut[0][s] * _envelope) * 2147483647.0f;
+        _bufOut[0][s] = out;
+        _bufOut[1][s] = out;
     }
 }

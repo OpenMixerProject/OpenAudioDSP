@@ -42,6 +42,7 @@
 typedef struct {
 	float* memory;
 	int delayLineTailOffset; // tail will be calculated relative to head: tail = (head - tailOffset)
+	float delayPosition; // random position (0..1) within its delay range, chosen once in the constructor
 	bool flipPolarities;
 } sDiffusor;
 
@@ -82,6 +83,7 @@ class fxReverb : public fx {
 
     	float _dry;
     	float _wet;
+    	float _scaledWet; // _wet * (2 / FX_REVERB_INT_CHAN) for the stereo mixdown
 
     	// temporary storages
     	float _fxBuf[FX_REVERB_INT_CHAN];

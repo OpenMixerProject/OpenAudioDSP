@@ -43,7 +43,8 @@ fxOverdrive::fxOverdrive(int fxSlot, float* bufIn[], float* bufOut[], int channe
 	// set default effect parameters
 	//setParameters(10.0f, -0.2f, 300, 10000, 10000);
 	_preGain = 10.0f;
-	_Q = -0.2f;
+	_k = 1.2f; // Q = -0.2
+	_invK = 0.8333333333f;
 	_bias = 0.2;
 	_hpfInputCoef = 0.962213946674328602487f;
 	_lpfInputCoef = 0.566911509014416f;
@@ -75,7 +76,8 @@ void fxOverdrive::setParameters(float preGain, float Q, float bias, float hpfInp
 */
 
 	_preGain = preGain;
-	_Q = Q;
+	_k = 1.0f - Q;
+	_invK = 1.0f / _k;
 	_bias = bias;
 	_hpfInputCoef = 1.0f / (1.0f + 2.0f * M_PI * hpfInputFreq * (1.0f/_sampleRate)); // 1.0f / (1.0f + 2.0f * M_PI * f_c * (1.0f/f_s))
 	_lpfInputCoef = (2.0f * M_PI * lpfInputFreq) / (_sampleRate + 2.0f * M_PI * lpfInputFreq); // (2.0f * M_PI * f_c) / (f_s + 2.0f * M_PI * f_c)
@@ -86,17 +88,22 @@ void fxOverdrive::setParameters(float preGain, float Q, float bias, float hpfInp
 
 void fxOverdrive::rxData(float data[], int len) {
 	// data received from x32ctrl
-	if (len != 6) return;
+	if (len != 7) return;
 
 	_preGain = data[0];
-	_Q = data[1];
+	_k = data[1]; // 1 - Q
 	_bias = data[2];
 	_hpfInputCoef = data[3];
 	_lpfInputCoef = data[4];
 	_lpfOutputCoef = data[5];
+	_invK = data[6]; // 1 / (1 - Q)
 }
 
 void fxOverdrive::process() {
+	// k and 1/k come precalculated, so there is no division per sample anymore
+	const float k = _k;
+	const float invK = _invK;
+
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		float clipOut;
@@ -118,12 +125,11 @@ void fxOverdrive::process() {
 
 			// soft-tube-clipping (good sound, but high demand)
 			clipOut += _bias; // asymmetrical bias
-			float k = 1.0f - _Q;
 			if (clipOut > 0) {
-				clipOut = clipOut / fastApproxMath_powf(1.0 + fastApproxMath_powf(clipOut, k), 1.0 / k);
+				clipOut = clipOut / fastApproxMath_powf(1.0 + fastApproxMath_powf(clipOut, k), invK);
 			}else{
 				float absSignal = fabs(clipOut);
-				clipOut = - (absSignal / fastApproxMath_powf(1.0 + fastApproxMath_powf(absSignal, k), 1.0 / k));
+				clipOut = - (absSignal / fastApproxMath_powf(1.0 + fastApproxMath_powf(absSignal, k), invK));
 			}
 
 			// output lowpass: output = zoutput + coeff * (input - zoutput)

@@ -46,7 +46,7 @@ It provides information needed to link your code. It can be used to configure me
 						<property name="use_profiling" value="false"/>
 						<property name="use_default_handlers" value="false"/>
 						<property name="use_user_mod_crt" value="true"/>
-						<property name="use_custom_vector" value="false"/>
+						<property name="use_custom_vector" value="true"/>
 						<property name="dcache_config" value="disable_dcache_and_enable_cplb"/>
 						<property name="detect_stackoverflow" value="false"/>
 						<property name="device_init" value="true"/>

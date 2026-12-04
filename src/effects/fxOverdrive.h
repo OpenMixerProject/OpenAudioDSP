@@ -29,7 +29,8 @@ class fxOverdrive : public fx {
     	float _hpfOutputStateOut[2];
 
     	float _preGain;
-    	float _Q;
+    	float _k; // 1 - Q, precalculated by OMC
+    	float _invK; // 1 / (1 - Q), precalculated by OMC
     	float _bias;
 };
 

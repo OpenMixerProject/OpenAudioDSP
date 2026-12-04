@@ -31,8 +31,12 @@
 
 typedef struct {
 	float samplerate;
-	float oscillatorFreq[2];
+	// oscillators run as rotating phasors: OMC sends cos/sin of the phase step 2*pi*f/fs
+	float oscillatorStepCos[2];
+	float oscillatorStepSin[2];
 	float oscillatorVolume[2];
+	float oscillatorRe[2]; // current phasor state
+	float oscillatorIm[2];
 } sDsp;
 
 // global variables
