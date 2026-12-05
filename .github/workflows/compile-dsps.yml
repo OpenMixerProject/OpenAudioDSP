@@ -1,0 +1,48 @@
+name: Build DSP1 and DSP2
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  
+  checkout:
+    runs-on: self-hosted
+    steps:
+    - uses: actions/checkout@v7
+      with:
+
+  build_dsp:
+    runs-on: self-hosted
+    needs: checkout
+    steps:
+    - run: bash build-dsp.sh
+
+  upload_artifact:
+    runs-on: self-hosted
+    needs: build_dsp
+    steps:
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dsp1.ldr
+        path: dsp-build-output/dsp1.ldr
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dsp2.ldr
+        path: dsp-build-output/dsp2.ldr
+  
+  link:
+    runs-on: self-hosted
+    needs: upload_artifact
+    permissions:
+        contents: write
+        pull-requests: write
+    steps:
+      - uses: beni69/artifact-link@v1
+        with:
+          token: ${{ github.token }}
+          summary: false # do not post links as gh workflow summary
+          
+
