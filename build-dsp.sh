@@ -94,7 +94,7 @@ check_file() {
 }
 
 check_cmd sha256sum
-check_file "$CCES_HOME/Eclipse/ccesc"
+check_file "$CCES_HOME/Eclipse/cces"
 check_file "$CCES_HOME/cc21k"
 check_file "$CCES_HOME/elfloader"
 check_file "$CCES_HOME/SHARC/ldr/371_spi"
