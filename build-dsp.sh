@@ -165,7 +165,7 @@ build_target() {
     local target="$1"
     local project_dir="$SCRIPT_DIR/targets/x32/$target"
     local release_dir="$project_dir/Release"
-    local ccesc="$CCES_HOME/Eclipse/ccesc"
+    local ccesc="$CCES_HOME/Eclipse/cces"
     local log_file="$OUTPUT_DIR/${target}_build.log"
 
     echo "═══════════════════════════════════════════════════════════════"
@@ -189,8 +189,8 @@ build_target() {
         -nosplash \
         -consoleLog \
         -application com.analog.crosscore.headlesstools \
-        -data "Z:$WS_DIR" \
-        -project "Z:$project_dir" \
+        -data "$WS_DIR" \
+        -project "$project_dir" \
         -cleanBuild Release \
         > "$log_file" 2>&1 || true
 
