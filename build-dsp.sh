@@ -107,8 +107,8 @@ check_file "$CCES_HOME/elfloader"
 check_folder "$CCES_HOME/SHARC/ldr/371_spi"
 
 for t in "${EXPANDED_TARGETS[@]}"; do
-    check_file "$SCRIPT_DIR/$t/.cproject"
-    check_file "$SCRIPT_DIR/$t/.project"
+    check_file "$SCRIPT_DIR/targets/x32/$t/.cproject"
+    check_file "$SCRIPT_DIR/targets/x32/$t/.project"
 done
 
 if [[ $err -ne 0 ]]; then
@@ -163,9 +163,9 @@ CLEANUP_DIRS+=("$WS_DIR")
 # ── Build function ────────────────────────────────────────────────────────────
 build_target() {
     local target="$1"
-    local project_dir="$SCRIPT_DIR/$target"
+    local project_dir="$SCRIPT_DIR/targets/x32/$target"
     local release_dir="$project_dir/Release"
-    local ccesc="$CCES_HOME/Eclipse/ccesc.exe"
+    local ccesc="$CCES_HOME/Eclipse/ccesc"
     local log_file="$OUTPUT_DIR/${target}_build.log"
 
     echo "═══════════════════════════════════════════════════════════════"
