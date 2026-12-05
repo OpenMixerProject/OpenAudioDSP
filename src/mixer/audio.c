@@ -593,41 +593,87 @@ void audioProcessData(void)
 	memset(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS][0], 0, ACTIVE_MIX_BUSSES * SAMPLES_IN_BUFFER * sizeof(float));
 
 
-	#pragma loop_count(48) // MAX_CHAN_FPGA + MAX_DSP2_FXRETURN
-	for (int i_ch = 0; i_ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); i_ch++)
-	{
-		float* restrict src = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
-
-		// 16 Busse aufgeteilt in 4er-Bl�cke (16 / 4 = genau 4 Durchl�ufe)
-		// Wir teilen dem Compiler mit, dass die Schleife exakt 4x l�uft (min, max, modulo)
-		#pragma loop_count(4, 4, 4)
-		for (int i_bus = 0; i_bus < ACTIVE_MIX_BUSSES ; i_bus += 4)
+	if (dsp.mixbusSendsNotPreFader == 0) {
+		// usual case: every send is pre-fader, keep the tight loop with a fixed source
+		#pragma loop_count(48) // MAX_CHAN_FPGA + MAX_DSP2_FXRETURN
+		for (int i_ch = 0; i_ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); i_ch++)
 		{
-			// Gains f�r 4 Busse gleichzeitig laden
-			float g0 = dsp.channelSendMixbusVolume[i_bus+0][i_ch];
-			float g1 = dsp.channelSendMixbusVolume[i_bus+1][i_ch];
-			float g2 = dsp.channelSendMixbusVolume[i_bus+2][i_ch];
-			float g3 = dsp.channelSendMixbusVolume[i_bus+3][i_ch];
+			float* restrict src = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
 
-			// Pointer f�r 4 Busse aufsetzen
-			float* restrict acc0 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 0][0];
-			float* restrict acc1 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 1][0];
-			float* restrict acc2 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 2][0];
-			float* restrict acc3 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 3][0];
-
-			#pragma no_alias
-			#pragma vector_for
-			#pragma loop_count(SAMPLES_IN_BUFFER)
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++)
+			// 16 Busse aufgeteilt in 4er-Bl�cke (16 / 4 = genau 4 Durchl�ufe)
+			// Wir teilen dem Compiler mit, dass die Schleife exakt 4x l�uft (min, max, modulo)
+			#pragma loop_count(4, 4, 4)
+			for (int i_bus = 0; i_bus < ACTIVE_MIX_BUSSES ; i_bus += 4)
 			{
-				// OPTIMIERUNG: Das Sample nur EINMAL aus dem Speicher holen!
-				float in_sample = src[s];
+				// Gains f�r 4 Busse gleichzeitig laden
+				float g0 = dsp.channelSendMixbusVolume[i_bus+0][i_ch];
+				float g1 = dsp.channelSendMixbusVolume[i_bus+1][i_ch];
+				float g2 = dsp.channelSendMixbusVolume[i_bus+2][i_ch];
+				float g3 = dsp.channelSendMixbusVolume[i_bus+3][i_ch];
 
-				// Auf 4 Busse gleichzeitig aufaddieren
-				acc0[s] += g0 * in_sample;
-				acc1[s] += g1 * in_sample;
-				acc2[s] += g2 * in_sample;
-				acc3[s] += g3 * in_sample;
+				// Pointer f�r 4 Busse aufsetzen
+				float* restrict acc0 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 0][0];
+				float* restrict acc1 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 1][0];
+				float* restrict acc2 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 2][0];
+				float* restrict acc3 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 3][0];
+
+				#pragma no_alias
+				#pragma vector_for
+				#pragma loop_count(SAMPLES_IN_BUFFER)
+				for (int s = 0; s < SAMPLES_IN_BUFFER; s++)
+				{
+					// OPTIMIERUNG: Das Sample nur EINMAL aus dem Speicher holen!
+					float in_sample = src[s];
+
+					// Auf 4 Busse gleichzeitig aufaddieren
+					acc0[s] += g0 * in_sample;
+					acc1[s] += g1 * in_sample;
+					acc2[s] += g2 * in_sample;
+					acc3[s] += g3 * in_sample;
+				}
+			}
+		}
+	} else {
+		// at least one send uses another tap point, so every send reads from its own tap
+		#pragma loop_count(48) // MAX_CHAN_FPGA + MAX_DSP2_FXRETURN
+		for (int i_ch = 0; i_ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); i_ch++)
+		{
+			// 16 busses in blocks of 4 (exactly 4 passes)
+			#pragma loop_count(4, 4, 4)
+			for (int i_bus = 0; i_bus < ACTIVE_MIX_BUSSES ; i_bus += 4)
+			{
+				// load gains for 4 busses at once
+				float g0 = dsp.channelSendMixbusVolume[i_bus+0][i_ch];
+				float g1 = dsp.channelSendMixbusVolume[i_bus+1][i_ch];
+				float g2 = dsp.channelSendMixbusVolume[i_bus+2][i_ch];
+				float g3 = dsp.channelSendMixbusVolume[i_bus+3][i_ch];
+
+				// every send has its own tap point
+				short t0 = dsp.channelSendMixbusTapPoint[i_bus+0][i_ch];
+				short t1 = dsp.channelSendMixbusTapPoint[i_bus+1][i_ch];
+				short t2 = dsp.channelSendMixbusTapPoint[i_bus+2][i_ch];
+				short t3 = dsp.channelSendMixbusTapPoint[i_bus+3][i_ch];
+
+				float* restrict acc0 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 0][0];
+				float* restrict acc1 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 1][0];
+				float* restrict acc2 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 2][0];
+				float* restrict acc3 = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + i_bus + 3][0];
+
+				float* restrict src0 = &audioBuffer[t0][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+				float* restrict src1 = &audioBuffer[t1][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+				float* restrict src2 = &audioBuffer[t2][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+				float* restrict src3 = &audioBuffer[t3][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+
+				#pragma no_alias
+				#pragma vector_for
+				#pragma loop_count(SAMPLES_IN_BUFFER)
+				for (int s = 0; s < SAMPLES_IN_BUFFER; s++)
+				{
+					acc0[s] += g0 * src0[s];
+					acc1[s] += g1 * src1[s];
+					acc2[s] += g2 * src2[s];
+					acc3[s] += g3 * src3[s];
+				}
 			}
 		}
 	}
@@ -784,7 +830,7 @@ void audioProcessData(void)
 
 			if (sendGain == 0.0f) continue;
 
-			float* src = &audioBuffer[taps[MAX_MIXBUS + i_ch]][DSP_BUF_IDX_MIXBUS + i_ch][0];
+			float* src = &audioBuffer[taps[MAX_MIXBUS + i_ch]][DSP_BUF_IDX_MAINLEFT + i_ch][0];
 
 			#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER)
 			#pragma vector_for

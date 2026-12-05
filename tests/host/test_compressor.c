@@ -28,10 +28,11 @@ static void test_rms_attack_and_ranges(void) {
     assert(memcmp(original, input, sizeof(input)) == 0);
     assert(memcmp(originalSettings, settings, sizeof(settings)) == 0);
 
-    /* Frozen pre-extraction result for RMS=1, threshold=-12 dB, ratio factor=.75.
-     * Deliberately preserves the fast approximation, not an ideal log/pow curve.
-     * Impulse, bipolar and constant inputs all have RMS=1, but different peaks/means. */
-    const float target = 0x1.764fbcp-2f;
+    /* Frozen result for RMS=1, threshold=-12 dB, ratio factor=.75 with the fast
+     * power-domain detector (3.0103 * log2 of the mean square), not an ideal
+     * log/pow curve. Impulse, bipolar and constant inputs all have RMS=1, but
+     * different peaks/means. */
+    const float target = 0x1.7bd00cp-2f;
     for (int c = 0; c < 5; c++) {
         for (int s = 0; s < 16; s++) {
             if (c == 0 || c == 4) {

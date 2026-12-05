@@ -19,7 +19,7 @@ typedef struct {
     float release;			// coefficient (0.0 to 1.0)
 
     // background-variables
-    float envelope;					// current Envelope-Level
+    float envelope;					// current dynamic gain in dB
     float biquadCoeffsCtrl[5];		// coefficients for control-signal
     float biquadStatesCtrl[2][2];	// states for control-signal
 } sDynamicEQ;

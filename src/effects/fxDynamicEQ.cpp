@@ -70,7 +70,7 @@ fxDynamicEQ::fxDynamicEQ(int fxSlot, float* bufIn[], float* bufOut[], int channe
 
 	for (int i = 0; i < FX_DYNAMICEQ_BANDS; i++) {
 		// setup the smoothing-filter for the control-signal
-	    _deq[i].envelope = 0.0f;
+	    _deq[i].envelope = 0.0f; // 0 dB dynamic gain
 	}
 
 	_startup = false;
@@ -185,8 +185,8 @@ void fxDynamicEQ::process() {
 		}
 		float ctrlSignal_dB = helperFcn_lin2db(ctrlSignal * INT32_TO_FLOAT_NORM); // normalize control-signal between -1 and +1
 
+		// the envelope is the dynamic gain in dB, it gets added to the static gain below
 		float targetGainDb = 0.0f; // Default: 0 dB
-		float currentGainLinear;
 		if (ctrlSignal_dB > _deq[band].threshold) {
 			// calculate the overshoot
 			float overshoot_dB = ctrlSignal_dB - _deq[band].threshold;
@@ -201,8 +201,6 @@ void fxDynamicEQ::process() {
 				if (targetGainDb < _deq[band].maxDynamicGain) {
 					targetGainDb = _deq[band].maxDynamicGain;
 				}
-
-				currentGainLinear = -helperFcn_db2lin(-targetGainDb);
 			}else{
 				// boost-mode / expander-mode
 				targetGainDb = delta_dB;
@@ -211,19 +209,16 @@ void fxDynamicEQ::process() {
 				if (targetGainDb > _deq[band].maxDynamicGain) {
 					targetGainDb = _deq[band].maxDynamicGain;
 				}
-
-				currentGainLinear = helperFcn_db2lin(targetGainDb);
 			}
-		}else{
-			targetGainDb = 0.0f;
 		}
 
-		if (((currentGainLinear > _deq[band].envelope) && (_deq[band].maxDynamicGain > 0)) || ((currentGainLinear < _deq[band].envelope) && (_deq[band].maxDynamicGain < 0))) {
+		// attack while the gain moves away from 0 dB, release on the way back
+		if (((targetGainDb > _deq[band].envelope) && (_deq[band].maxDynamicGain > 0)) || ((targetGainDb < _deq[band].envelope) && (_deq[band].maxDynamicGain < 0))) {
 			// Attack
-			_deq[band].envelope += _deq[band].attack * (currentGainLinear - _deq[band].envelope);
+			_deq[band].envelope += _deq[band].attack * (targetGainDb - _deq[band].envelope);
 		}else{
 			// Release
-			_deq[band].envelope += _deq[band].release * (currentGainLinear - _deq[band].envelope);
+			_deq[band].envelope += _deq[band].release * (targetGainDb - _deq[band].envelope);
 		}
 	}
 

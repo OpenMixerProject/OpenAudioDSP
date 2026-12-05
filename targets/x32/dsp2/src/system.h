@@ -18,12 +18,10 @@ void systemExternalMemoryInit(void);
 
 void systemPcgInit(void);
 void systemSruInit(void);
-void systemSportInit(void);
 void systemSpdifTxInit(void);
 
 void systemCrash(void);
 
-void audioRxISR(uint32_t iid, void *handlerarg);
 void audioSpdifTxXlrISR(uint32_t iid, void *handlerarg);
 
 #ifdef __cplusplus

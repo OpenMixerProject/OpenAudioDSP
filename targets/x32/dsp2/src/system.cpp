@@ -341,7 +341,20 @@ void systemSruInit(void) {
 }
 
 #pragma section("seg_int_code")
-void systemSportInit() {
+// ISR for the first falling edge of the FrameSync, called once and straight from app_IVT.s.
+// It sets up the SPORTs itself instead of calling a function: an ISR that calls anything
+// makes the compiler save every register and the loop stack, which tripled its size
+#pragma interrupt_complete
+#pragma save_restore_simd_40_bits
+extern "C" void misc0ISR(void) {
+	// make sure, that this ISR is called only once
+	sysreg_bit_clr(sysreg_IMASK, P0I);
+
+	// disable MISC0 interrupt
+	*pDAI_IRPTL_PRI &= ~DAI_INT_28; // DAI Interrupt Priority Register
+	*pDAI_IRPTL_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+	*pDAI_IMASK_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+
 	// see Processor Hardware Reference v2.2 page 7-57
 
 	// clear multi-channel control-registers
@@ -462,6 +475,16 @@ void systemSportInit() {
 	// OPMODE = I2S mode enable
 	// SPTRAN = Transmitter
 	*pSPCTL6 |= SPEN_A | SLEN32 | OPMODE | SPTRAN; // SPDIF transmitter to AES/EBU output
+
+/*
+	// install new interrupt handler to detect connection-losses of the SPDIF-input
+	adi_int_InstallHandler(ADI_CID_P0I, (ADI_INT_HANDLER_PTR)spdifConnectLossIsr, 0, true); // MISCA0 Interrupt on P0I or P12I
+	// enable regular interrupt for SPDIF-connection-loss
+	*pDAI_IRPTL_PRI |= DIR_NOSTREAM_INT; // DAI Interrupt Priority Register
+	*pDAI_IRPTL_FE |= DIR_NOSTREAM_INT; // DAI Rising Edge Interrupt Latch Register
+	*pDAI_IMASK_FE |= DIR_NOSTREAM_INT; // DAI Rising Edge Interrupt Latch Register
+*/
+
 }
 
 #pragma section("seg_int_code")

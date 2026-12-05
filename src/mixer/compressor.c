@@ -3,16 +3,16 @@
  */
 #include "openaudiodsp/compressor.h"
 
-#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
-static inline float linearToDb_fast(float linear) {
-    if (linear < 0.0000001f) return -140.0f;
+// power (mean square) to dB: 10 * log10(p) = 3.0103 * log2(p)
+static inline float powerToDb_fast(float power) {
+    if (power < 1.0e-14f) return -140.0f;
 
-    union { float f; uint32_t i; } vx = { linear };
+    union { float f; uint32_t i; } vx = { power };
     float log2_approx = (float)vx.i * 1.1920928955078125e-7f - 126.94269504f;
-    return 6.0206f * log2_approx;
+    return 3.0103f * log2_approx;
 }
 
 static inline float dbToLinear_fast(float dB) {
@@ -27,6 +27,7 @@ void compressorProcessBatch(
     float output[][OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES],
     const sCompressor* restrict settings, sCompressorState* restrict states,
     const bool enabled[], int channelCount, float inputScale) {
+    const float inputScaleSquared = inputScale * inputScale;
     for (int channel = 0; channel < channelCount; channel++) {
         float* src = input[channel];
         float* dst = output[channel];
@@ -36,16 +37,16 @@ void compressorProcessBatch(
         }
         float makeUp = settings[channel].value_makeup;
         float coeff = 0.0f;
-        float refValue = 0.0f;
+        float meanSquare = 0.0f;
 
         #pragma loop_count(OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES, OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES, OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES)
         #pragma vector_for
         for (int sample = 0; sample < OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES; sample++) {
-            refValue += src[sample] * src[sample];
+            meanSquare += src[sample] * src[sample];
         }
-        refValue = sqrtf(refValue * 0.0625f);
 
-        refValue = linearToDb_fast(refValue * inputScale);
+        // RMS level in dB, taken straight from the mean square (no sqrtf needed)
+        float refValue = powerToDb_fast(meanSquare * 0.0625f * inputScaleSquared);
         float targetGainDb = 0.0f;
         if (refValue > settings[channel].value_thresholdDb) {
             targetGainDb = (settings[channel].value_thresholdDb - refValue) *

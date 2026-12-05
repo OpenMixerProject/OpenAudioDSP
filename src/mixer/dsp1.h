@@ -67,6 +67,7 @@ struct
 		float channelSendMixbusVolume[MAX_MIXBUS][MAX_CHAN_FPGA + MAX_DSP2_FXRETURN]; // in p.u.
 	#endif
 	short channelSendMixbusTapPoint[MAX_MIXBUS][MAX_CHAN_FPGA + MAX_DSP2_FXRETURN];
+	int mixbusSendsNotPreFader; // number of sends above that are not TAP_PRE_FADER
 
 	#pragma align 8 // align for 2 floats
 	float pm channelSendMainLeftVolume[MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MIXBUS]; // in p.u.

@@ -26,7 +26,6 @@ void spiCallback(void);
 void spiCoreRxBegin(void);
 void spiDmaBegin(unsigned int* buffer, int len, bool receive);
 void spiDmaEnd(void);
-void spiISR(int sig);
 void spiProcessRxData(void);
 
 #endif

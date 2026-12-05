@@ -48,10 +48,18 @@ fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 	_depthB = 10;
 	_delayLineBaseLengthA = 720;
 	_delayLineBaseLengthB = 960;
-	_lfoPhaseA = 1.5;
-	_lfoPhaseB = 1.6;
-	_phaseIncA = 0;
-	_phaseIncB = 0;
+	_lfoReA = 0.0707372016677029f; // phase 1.5
+	_lfoImA = 0.9974949866040544f;
+	_lfoReB = -0.0291995223012888f; // phase 1.6
+	_lfoImB = 0.9995736030415051f;
+	_startReA = _lfoReA;
+	_startImA = _lfoImA;
+	_startReB = _lfoReB;
+	_startImB = _lfoImB;
+	_lfoStepCosA = 1.0f; // no modulation until OMC sends the LFO frequency
+	_lfoStepSinA = 0.0f;
+	_lfoStepCosB = 1.0f;
+	_lfoStepSinB = 0.0f;
 	_mix = 0.5;
 
 
@@ -81,12 +89,16 @@ void fxChorus::setParameters(float depthA, float depthB, float delayA, float del
 	_delayLineBaseLengthB = (int)(delayB * _sampleRate * 0.001f); // general delay = 20ms
 
 	// phase between both channels
-	_lfoPhaseA = phaseA;
-	_lfoPhaseB = phaseB;
+	_lfoReA = cosf(phaseA);
+	_lfoImA = sinf(phaseA);
+	_lfoReB = cosf(phaseB);
+	_lfoImB = sinf(phaseB);
 
 	// modulation-frequency of chorus
-	_phaseIncA = (2.0f * M_PI * freqA) / _sampleRate;
-	_phaseIncB = (2.0f * M_PI * freqB) / _sampleRate;
+	_lfoStepCosA = cosf((2.0f * M_PI * freqA) / _sampleRate);
+	_lfoStepSinA = sinf((2.0f * M_PI * freqA) / _sampleRate);
+	_lfoStepCosB = cosf((2.0f * M_PI * freqB) / _sampleRate);
+	_lfoStepSinB = sinf((2.0f * M_PI * freqB) / _sampleRate);
 
 	// dry <-> wet mix-factor
 	_mix = mix;
@@ -95,17 +107,31 @@ void fxChorus::setParameters(float depthA, float depthB, float delayA, float del
 // use precalculated values from i.MX25
 void fxChorus::rxData(float data[], int len) {
 	// data received from x32ctrl
-	if (len != 9) return;
+	if (len != 13) return;
 
 	_depthA = data[0];
 	_depthB = data[1];
 	_delayLineBaseLengthA = (int)data[2];
 	_delayLineBaseLengthB = (int)data[3];
-	_lfoPhaseA = data[4];
-	_lfoPhaseB = data[5];
-	_phaseIncA = data[6];
-	_phaseIncB = data[7];
-	_mix = data[8];
+	// only jump to the start phase if it really changed. OMC sends the whole set on every
+	// parameter change, and resetting the running LFO each time gave an audible click
+	if ((data[4] != _startReA) || (data[5] != _startImA)) {
+		_startReA = data[4]; // cos(phaseA)
+		_startImA = data[5]; // sin(phaseA)
+		_lfoReA = _startReA;
+		_lfoImA = _startImA;
+	}
+	if ((data[6] != _startReB) || (data[7] != _startImB)) {
+		_startReB = data[6]; // cos(phaseB)
+		_startImB = data[7]; // sin(phaseB)
+		_lfoReB = _startReB;
+		_lfoImB = _startImB;
+	}
+	_lfoStepCosA = data[8];
+	_lfoStepSinA = data[9];
+	_lfoStepCosB = data[10];
+	_lfoStepSinB = data[11];
+	_mix = data[12];
 }
 
 void fxChorus::process() {
@@ -127,6 +153,15 @@ void fxChorus::process() {
 		return;
 	}
 
+	float reA = _lfoReA;
+	float imA = _lfoImA;
+	float reB = _lfoReB;
+	float imB = _lfoImB;
+	const float stepCosA = _lfoStepCosA;
+	const float stepSinA = _lfoStepSinA;
+	const float stepCosB = _lfoStepCosB;
+	const float stepSinB = _lfoStepSinB;
+
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 	    float inL = _bufIn[0][s];
@@ -137,8 +172,8 @@ void fxChorus::process() {
 	    _delayLineB[_delayLineHeadB] = inR;
 
 	    // Step 1: get LFO value
-	    float modA = sinf(_lfoPhaseA);
-	    float modB = sinf(_lfoPhaseB);
+	    float modA = imA;
+	    float modB = imB;
 
 	    // Step 2: calculate delay as float
 	    float delaySamplesA = _delayLineBaseLengthA + (_depthA * modA);
@@ -172,10 +207,21 @@ void fxChorus::process() {
 	    _delayLineHeadA = (_delayLineHeadA + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadA + 1;
 	    _delayLineHeadB = (_delayLineHeadB + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadB + 1;
 
-	    _lfoPhaseA += _phaseIncA;
-	    if (_lfoPhaseA >= 6.283185307f) _lfoPhaseA -= 6.283185307f;
+	    // rotate both LFO phasors by one step
+	    float reNextA = (reA * stepCosA) - (imA * stepSinA);
+	    imA = (imA * stepCosA) + (reA * stepSinA);
+	    reA = reNextA;
 
-	    _lfoPhaseB += _phaseIncB;
-	    if (_lfoPhaseB >= 6.283185307f) _lfoPhaseB -= 6.283185307f;
+	    float reNextB = (reB * stepCosB) - (imB * stepSinB);
+	    imB = (imB * stepCosB) + (reB * stepSinB);
+	    reB = reNextB;
 	}
+
+	// keep the LFO amplitude at 1, rounding would let it drift away over time
+	float gainA = 1.5f - 0.5f * ((reA * reA) + (imA * imA));
+	float gainB = 1.5f - 0.5f * ((reB * reB) + (imB * imB));
+	_lfoReA = reA * gainA;
+	_lfoImA = imA * gainA;
+	_lfoReB = reB * gainB;
+	_lfoImB = imB * gainB;
 }

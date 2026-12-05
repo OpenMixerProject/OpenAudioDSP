@@ -111,7 +111,7 @@ fxMultibandCompressor::fxMultibandCompressor(int fxSlot, float* bufIn[], float* 
 */
 
     // reset PEQ- and compressor-states
-    for (int i_ch = 0; i_ch < 5; i_ch++) {
+    for (int i_ch = 0; i_ch < 2; i_ch++) {
 		for (int b = 0; b < 5; b++) {
 			memset(_compressor[i_ch][b].states, 0, sizeof(_compressor[i_ch][b].states));
 

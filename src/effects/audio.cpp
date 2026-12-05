@@ -77,8 +77,6 @@ float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER]; // audioBuffer[TAPPOINT][C
 // each individual effect has full control of its memory area and can create smaller sub-arrays within this memory-area
 //float am fxDelayLine[8][2][SDRAM_AUDIO_SIZE_BYTE / (8 * 2 * 4)]; // 8 FX-Slots, 2 Channels, 229000 samples = 4.77 seconds
 
-float time = 0;
-
 // definitions for effect-rack
 #if (FX_USE_UPMIXER == 0)
 	fx* fxSlots[8] = {0};
@@ -133,8 +131,15 @@ void audioInit(void) {
 
 		rtaInit();
 
-		dsp.oscillatorFreq[0] = 500;
-		dsp.oscillatorFreq[1] = 1000;
+		// 500 Hz and 1 kHz at 48 kHz: cos/sin of 2*pi*f/fs
+		dsp.oscillatorStepCos[0] = 0.9978589232386035f;
+		dsp.oscillatorStepSin[0] = 0.06540312923014306f;
+		dsp.oscillatorStepCos[1] = 0.9914448613738104f;
+		dsp.oscillatorStepSin[1] = 0.13052619222005157f;
+		for (int i_osc = 0; i_osc < 2; i_osc++) {
+			dsp.oscillatorRe[i_osc] = 1.0f;
+			dsp.oscillatorIm[i_osc] = 0.0f;
+		}
 		dsp.oscillatorVolume[0] = 0.5f * 2147483647.0f; // 50% ~ -20dBfs
 		dsp.oscillatorVolume[1] = dsp.oscillatorVolume[0]; // 50% ~ -20dBfs
 	#endif
@@ -325,17 +330,36 @@ void audioProcessData(void) {
 		// process the RTA that will be displayed in Meter-Tab of OMC
 		rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
 
-		// create sinewave-audio on both oscillator-channels (takes around ~3% DSP Load)
-		#pragma loop_count(SAMPLES_IN_BUFFER)
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			time += (1.0f / 48000.0f); // add 20.83us
-			if (time >= 2.0833333f) {
-				time -= 2.0833333f; // wrap around every 100000 samples = ~2 seconds
+		// create sinewave-audio on both oscillator-channels
+		// each oscillator is a phasor (re, im) that is rotated by the step OMC sent us,
+		// so we only need 4 multiplications per sample instead of a sin()
+		#pragma loop_count(2)
+		for (int i_osc = 0; i_osc < 2; i_osc++) {
+			float* dst = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT + i_osc][0];
+			float volume = dsp.oscillatorVolume[i_osc];
+			if (volume == 0.0f) {
+				// oscillator is off
+				memset(dst, 0, SAMPLES_IN_BUFFER * sizeof(float));
+				continue;
 			}
 
-			// create sinewaves
-			audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT][s] = sin(2.0f * M_PI * dsp.oscillatorFreq[0] * time) * dsp.oscillatorVolume[0];
-			audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_RIGHT][s] = sin(2.0f * M_PI * dsp.oscillatorFreq[1] * time) * dsp.oscillatorVolume[1];
+			float re = dsp.oscillatorRe[i_osc];
+			float im = dsp.oscillatorIm[i_osc];
+			float c = dsp.oscillatorStepCos[i_osc];
+			float sn = dsp.oscillatorStepSin[i_osc];
+
+			#pragma loop_count(SAMPLES_IN_BUFFER)
+			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+				dst[s] = im * volume;
+				float reNext = (re * c) - (im * sn);
+				im = (im * c) + (re * sn);
+				re = reNext;
+			}
+
+			// pull the amplitude back to 1 once per block, otherwise rounding lets it drift
+			float gain = 1.5f - 0.5f * ((re * re) + (im * im));
+			dsp.oscillatorRe[i_osc] = re * gain;
+			dsp.oscillatorIm[i_osc] = im * gain;
 		}
 	#endif
 

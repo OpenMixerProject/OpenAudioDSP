@@ -600,7 +600,11 @@ PROCESSOR p0
       
       dxe_sdram_code
       {
-         INPUT_SECTIONS( $OBJS_LIBS(seg_ext_code seg_pmco) )
+         // No code in the SDRAM: on the X32 the SDRAM sits on /MS1, and the 21371 can only fetch
+         // instructions from /MS0 (HRM rev 2.2, p. 3-61). Code placed here links and runs in the
+         // simulator but never on the console. Without this input section a full internal code
+         // memory is a link error instead of a silent spill into the SDRAM.
+         //INPUT_SECTIONS( $OBJS_LIBS(seg_ext_code seg_pmco) )
       } > mem_sdram_code
       
       dxe_sdram_cpp_ctors
