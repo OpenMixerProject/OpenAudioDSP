@@ -1,13 +1,13 @@
 #!/bin/bash
-# build-dsp.sh — Reproducible Linux/Wine DSP build for OpenX32
-# Builds DSP1 and/or DSP2 using CCES 2.12.1 headless tools under Wine.
+# build-dsp.sh — Reproducible Linux DSP build for OpenX32
+# Builds DSP1 and/or DSP2 using CCES 2.12.1 headless tools.
 # See DSP-BUILD.md for prerequisites and documentation.
 set -euo pipefail
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-DEFAULT_CCES_HOME="$HOME/.wine/drive_c/Analog Devices/CrossCore Embedded Studio 2.12.1"
+DEFAULT_CCES_HOME="/opt/analog/cces/2.12.1"
 CCES_HOME="${CCES_HOME:-$DEFAULT_CCES_HOME}"
 OUTPUT_DIR=""
 TARGETS=()
@@ -26,7 +26,7 @@ usage() {
     cat <<'EOF'
 Usage: build-dsp.sh [OPTIONS] [dsp1|dsp2|all]
 
-Build DSP firmware reproducibly under Wine using CCES 2.12.1 headless tools.
+Build DSP firmware reproducibly using CCES 2.12.1 headless tools.
 
 Targets:
   dsp1          Build DSP1 only
@@ -38,8 +38,8 @@ Options:
   --help             Show this help
 
 Environment:
-  CCES_HOME          Path to CCES installation inside the Wine prefix
-                     Default: ~/.wine/drive_c/Analog Devices/CrossCore Embedded Studio 2.12.1
+  CCES_HOME          Path to CCES installation
+                     Default: /opt/analog/cces/2.12.1
 EOF
     exit 0
 }
@@ -93,12 +93,11 @@ check_file() {
     fi
 }
 
-check_cmd wine
 check_cmd sha256sum
-check_file "$CCES_HOME/Eclipse/ccesc.exe"
-check_file "$CCES_HOME/cc21k.exe"
-check_file "$CCES_HOME/elfloader.exe"
-check_file "$CCES_HOME/SHARC/ldr/371_spi.dxe"
+check_file "$CCES_HOME/Eclipse/ccesc"
+check_file "$CCES_HOME/cc21k"
+check_file "$CCES_HOME/elfloader"
+check_file "$CCES_HOME/SHARC/ldr/371_spi"
 
 for t in "${EXPANDED_TARGETS[@]}"; do
     check_file "$SCRIPT_DIR/$t/.cproject"
@@ -115,16 +114,13 @@ echo "Output:    $OUTPUT_DIR"
 echo "Targets:   ${EXPANDED_TARGETS[*]}"
 echo ""
 
-# ── Wine-prefix compatibility links (idempotent) ─────────────────────────────
-WINE_C="$HOME/.wine/drive_c"
-
 # DSP2 .cproject references C:\Programme2\AnalogDevices\CCES2
-PROG2_DIR="$WINE_C/Programme2/AnalogDevices"
-if [[ ! -e "$PROG2_DIR/CCES2" ]]; then
-    echo "Creating compatibility symlink: Programme2/AnalogDevices/CCES2 → CCES install"
-    mkdir -p "$PROG2_DIR"
-    ln -s "$CCES_HOME" "$PROG2_DIR/CCES2"
-fi
+#PROG2_DIR="$WINE_C/Programme2/AnalogDevices"
+#if [[ ! -e "$PROG2_DIR/CCES2" ]]; then
+#    echo "Creating compatibility symlink: Programme2/AnalogDevices/CCES2 → CCES install"
+#    mkdir -p "$PROG2_DIR"
+#    ln -s "$CCES_HOME" "$PROG2_DIR/CCES2"
+#fi
 
 # CCES headless tools need System/SHARC → SHARC
 SYSTEM_DIR="$CCES_HOME/System"
@@ -133,25 +129,25 @@ if [[ ! -e "$SYSTEM_DIR/SHARC" ]]; then
     ln -s "$CCES_HOME/SHARC" "$SYSTEM_DIR/SHARC"
 fi
 
-# ── increaseVersion.bat shim ─────────────────────────────────────────────────
-# The .cproject pre-build step calls increaseVersion.bat to bump version.h.
-# For reproducible builds we provide a no-op shim that copies version.h to
-# version.tmp without modification.
-#
-# Wine's cmd.exe resolves batch files via the Windows PATH. The most reliable
-# location is C:\windows (always on PATH). The shim is idempotent — it never
-# modifies version.h — and is required for any CCES headless build.
-SHIM_TARGET="$WINE_C/windows/increaseVersion.bat"
-if [[ ! -f "$SHIM_TARGET" ]]; then
-    echo "Installing increaseVersion.bat shim in Wine C:\\windows"
-fi
-# Always write the shim to ensure correct content
-cat > "$SHIM_TARGET" <<'SHIM'
-@echo off
-rem No-op shim for reproducible builds: copies version.h to version.tmp without modification
-if not "%2"=="" type %1 > %2 2>nul
-exit /b 0
-SHIM
+# # ── increaseVersion.bat shim ─────────────────────────────────────────────────
+# # The .cproject pre-build step calls increaseVersion.bat to bump version.h.
+# # For reproducible builds we provide a no-op shim that copies version.h to
+# # version.tmp without modification.
+# #
+# # Wine's cmd.exe resolves batch files via the Windows PATH. The most reliable
+# # location is C:\windows (always on PATH). The shim is idempotent — it never
+# # modifies version.h — and is required for any CCES headless build.
+# SHIM_TARGET="$WINE_C/windows/increaseVersion.bat"
+# if [[ ! -f "$SHIM_TARGET" ]]; then
+#     echo "Installing increaseVersion.bat shim in Wine C:\\windows"
+# fi
+# # Always write the shim to ensure correct content
+# cat > "$SHIM_TARGET" <<'SHIM'
+# @echo off
+# rem No-op shim for reproducible builds: copies version.h to version.tmp without modification
+# if not "%2"=="" type %1 > %2 2>nul
+# exit /b 0
+# SHIM
 
 # ── CCES workspace (temporary) ───────────────────────────────────────────────
 WS_DIR="$(mktemp -d)"
@@ -182,7 +178,7 @@ build_target() {
     # The post-build MMV step will fail (exit 1) but the makefile ignores it
     # with the - prefix. The map.xml is produced by the linker, not MMV.
     echo "Running CCES headless build..."
-    DISPLAY="" wine "$ccesc" \
+    DISPLAY="" "$ccesc" \
         -nosplash \
         -consoleLog \
         -application com.analog.crosscore.headlesstools \
@@ -191,7 +187,7 @@ build_target() {
         -cleanBuild Release \
         > "$log_file" 2>&1 || true
 
-    # Wine may return nonzero even on success (stderr noise from fixme messages).
+    # may return nonzero even on success (stderr noise from fixme messages).
     # Check the build log for the authoritative pass/fail result.
     if ! grep -q "PASSED.*Succeeded to clean_build" "$log_file" 2>/dev/null; then
         echo "FAILED: $target build did not pass. See $log_file" >&2
