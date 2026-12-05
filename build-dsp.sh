@@ -93,11 +93,18 @@ check_file() {
     fi
 }
 
+check_folder() {
+    if [[ ! -d "$1" ]]; then
+        echo "Error: required file not found: $1" >&2
+        err=1
+    fi
+}
+
 check_cmd sha256sum
 check_file "$CCES_HOME/Eclipse/cces"
 check_file "$CCES_HOME/cc21k"
 check_file "$CCES_HOME/elfloader"
-check_file "$CCES_HOME/SHARC/ldr/371_spi"
+check_folder "$CCES_HOME/SHARC/ldr/371_spi"
 
 for t in "${EXPANDED_TARGETS[@]}"; do
     check_file "$SCRIPT_DIR/$t/.cproject"
