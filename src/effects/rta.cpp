@@ -27,6 +27,8 @@
 
 #include "rta.h"
 
+#if USE_RTA == 1
+
 float pm rtaHannWindow[RTA_FFT_SIZE];
 
 #if RTA_FFT_FFT_MODE == 0
@@ -40,7 +42,7 @@ float pm rtaHannWindow[RTA_FFT_SIZE];
 	float pm fft_input[RTA_FFT_SIZE];
 	complex_float pm fft_output[RTA_FFT_SIZE_HALF];
 	static float pm rtaLogBin[RTA_DISPLAY_BANDS];
-	float pm rta_display[64];
+	float pm rta_display[RTA_DISPLAY_BANDS];
 #endif
 
 int head = 0;
@@ -125,3 +127,8 @@ void rtaProcess(float* __restrict inBuf) {
 		head = 0;
 	}
 }
+
+#else
+	// stay compatible to OMC
+	float pm rta_display[RTA_DISPLAY_BANDS];
+#endif
