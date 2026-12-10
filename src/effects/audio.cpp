@@ -35,7 +35,9 @@
 	// is not implemented as an effect-class-member of the FX-Rack at the moment
 	#include "fxUpmixer.h"
 #else
-	#include "rta.h"
+	#if USE_RTA == 1
+		#include "rta.h"
+	#endif
 
 	//#include "fxDemo.h"
 	#include "fxReverb.h"
@@ -131,7 +133,9 @@ void audioInit(void) {
 		//audioFxChangeSlot(6, 6, 2); // install DynamicEQ on slot 6
 		//audioFxChangeSlot(7, 7, 2); // install demo-FX on slot 7
 
-		rtaInit();
+		#if USE_RTA == 1
+			rtaInit();
+		#endif
 
 		dsp.oscillatorFreq[0] = 500;
 		dsp.oscillatorFreq[1] = 1000;
@@ -229,14 +233,16 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 				#endif
 				break;
 			case FX_MATRIXUPMIXER:
-				// surround upmixing using a simple matrix-upmixer
+				#if FX_USE_MATRIXUPMIXER == 1
+					// surround upmixing using a simple matrix-upmixer
 
-				// route
-				fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
-				fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
-				fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
-				fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
-				fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+					// route
+					fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
+					fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
+					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
+					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
+					fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+				#endif
 				break;
 			//case FX_DEMO:
 			//	fxSlots[fxSlot] = new fxDemo(fxSlot, fxInBuf, fxOutBuf, channelMode);
@@ -322,8 +328,10 @@ void audioProcessData(void) {
 			}
 		}
 
-		// process the RTA that will be displayed in Meter-Tab of OMC
-		rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
+		#if USE_RTA == 1
+			// process the RTA that will be displayed in Meter-Tab of OMC
+			rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
+		#endif
 
 		// create sinewave-audio on both oscillator-channels (takes around ~3% DSP Load)
 		#pragma loop_count(SAMPLES_IN_BUFFER)

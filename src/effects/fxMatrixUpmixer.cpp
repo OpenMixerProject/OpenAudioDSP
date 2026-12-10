@@ -34,6 +34,8 @@
 
 #include "fxMatrixUpmixer.h"
 
+#if FX_USE_MATRIXUPMIXER == 1
+
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
 fxMatrixUpmixer::fxMatrixUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
@@ -158,3 +160,5 @@ void fxMatrixUpmixer::process() {
 		_lowPassSubState = _bufOut[5][s];
 	}
 }
+
+#endif
