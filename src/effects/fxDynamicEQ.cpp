@@ -38,6 +38,11 @@ fxDynamicEQ::fxDynamicEQ(int fxSlot, float* bufIn[], float* bufOut[], int channe
 	_bufOut[0] = bufOut[0];
 	_bufOut[1] = bufOut[1];
 
+	// clear all filter-states. Memory from "new" is NOT zeroed and garbage in the
+	// states of an IIR-filter leads to noise, NaN or an unstable filter
+	memset(&_biquadStates[0][0], 0, sizeof(_biquadStates));
+	memset(&_ctrlBuf[0], 0, sizeof(_ctrlBuf));
+
 	// set default parameters
 	//		                     static  maxDyn
 	//           band type freq   Gain    Gain   Q    Tresh  Ratio Attack Release
@@ -65,12 +70,14 @@ fxDynamicEQ::fxDynamicEQ(int fxSlot, float* bufIn[], float* bufOut[], int channe
 			_deq[band].staticGain = 0; // 0dB
 		}
 
-		helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, 0.3, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate); // use a broad Q here
-	}
+		// background-variables
+		_deq[band].envelope = 0.0f; // 0dB dynamic gain
+		_deq[band].appliedGainDb = 0.0f;
+		_deq[band].coeffsDirty = 1; // force calculation of main-coefficients in first process()
+		memset(&_deq[band].biquadStatesCtrl[0][0], 0, sizeof(_deq[band].biquadStatesCtrl));
 
-	for (int i = 0; i < FX_DYNAMICEQ_BANDS; i++) {
-		// setup the smoothing-filter for the control-signal
-	    _deq[i].envelope = 0.0f;
+		helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, 0.3, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate); // use a broad Q here
+		helperFcn_calcBiquadCoeffs(_deq[band].type, _deq[band].frequency, _deq[band].Q, _deq[band].staticGain, &_deq[band].biquadCoeffsMain[0], dsp.samplerate);
 	}
 
 	_startup = false;
@@ -82,6 +89,8 @@ fxDynamicEQ::~fxDynamicEQ() {
 
 // human-friendly parameter-settings, but more expensive for the DSP
 void fxDynamicEQ::setParameters(int band, int type, float frequency, float staticGain, float maxDynamicGain, float Q, float threshold, float ratio, float attack, float release) {
+	if ((band < 0) || (band >= FX_DYNAMICEQ_BANDS)) return;
+
 	_deq[band].type = type;
 
 	// set control-type
@@ -105,18 +114,23 @@ void fxDynamicEQ::setParameters(int band, int type, float frequency, float stati
     _deq[band].maxDynamicGain = maxDynamicGain;
 	_deq[band].Q = Q;
     _deq[band].threshold = threshold;
-    _deq[band].ratio = ratio;
+    _deq[band].ratio = (ratio < 1.0f) ? 1.0f : ratio; // prevent division by zero and inverted behaviour
 
     // attack and release are performed only every "SAMPLES_IN_BUFFER"-samples
     // so we have to calculate the real samplerate which is
 	// so the calling-interval is SAMPLERATE / SAMPLES_IN_BUFFER
 	// 48000Hz / 16 = 3 kHz -> every 333 microseconds
     float fs = (dsp.samplerate/(float)SAMPLES_IN_BUFFER);
+    if (attack < 0.1f) attack = 0.1f;   // prevent division by zero
+    if (release < 0.1f) release = 0.1f;
     _deq[band].attack = 1.0f - expf(-1000.0f / (fs * attack)); // convert ms to coeff
     _deq[band].release = 1.0f - expf(-1000.0f / (fs * release)); // convert ms to coeff
 
 	// update the biquad-coefficients for the control-signal
 	helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, _deq[band].Q, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate);
+
+	// main-coefficients have to be recalculated (static gain, frequency, Q or type may have changed)
+	_deq[band].coeffsDirty = 1;
 }
 
 void fxDynamicEQ::rxData(float data[], int len) {
@@ -124,6 +138,8 @@ void fxDynamicEQ::rxData(float data[], int len) {
 	if (len != 11) return;
 
 	int band = (int)data[0];
+	if ((band < 0) || (band >= FX_DYNAMICEQ_BANDS)) return; // never write outside of _deq[]
+
 	_deq[band].type = (int)data[1];
 	_deq[band].typeCtrl = (int)data[2];
 	_deq[band].frequency = data[3];
@@ -131,12 +147,15 @@ void fxDynamicEQ::rxData(float data[], int len) {
     _deq[band].maxDynamicGain = data[5];
 	_deq[band].Q = data[6];
     _deq[band].threshold = data[7];
-    _deq[band].ratio = data[8];
-    _deq[band].attack = data[9];
-    _deq[band].release = data[10];
+    _deq[band].ratio = (data[8] < 1.0f) ? 1.0f : data[8];
+    _deq[band].attack = data[9];   // already a coefficient (0..1)
+    _deq[band].release = data[10]; // already a coefficient (0..1)
 
 	// update the biquad-coefficients for the control-signal
 	helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, _deq[band].Q, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate);
+
+	// main-coefficients have to be recalculated
+	_deq[band].coeffsDirty = 1;
 }
 
 void fxDynamicEQ::process() {
@@ -146,115 +165,111 @@ void fxDynamicEQ::process() {
 
 	#pragma loop_count(FX_DYNAMICEQ_BANDS)
 	for (int band = 0; band < FX_DYNAMICEQ_BANDS; band++) {
-		// Step 1: level detection and gain-calculation
+		sDynamicEQ* deq = &_deq[band];
+
+		// Step 1: level detection
 		// ==============================================================
-		// Step 1.1: apply desired biquad-filter on control-signal first
-		//
+		// Step 1.1: apply control-filter on a COPY of the input-signal
+		// and take the peak-value of all samples of this block.
+		// The input-buffer must not be touched here, as _bufIn and _bufOut
+		// may point to the same memory (in-place processing)
+		float ctrlPeak[2];
 		for (int i_ch = 0; i_ch < 2; i_ch++) {
-			memcpy(&_bufOut[i_ch][0], &_bufIn[i_ch][0], SAMPLES_IN_BUFFER * sizeof(float));
+			memcpy(&_ctrlBuf[0], &_bufIn[i_ch][0], SAMPLES_IN_BUFFER * sizeof(float));
 
-			memcpy(&peqCoeffs[0], &_deq[band].biquadCoeffsCtrl[0], 5 * sizeof(float));
-			biquad_trans(&_bufOut[i_ch][0], &peqCoeffs[0], &_deq[band].biquadStatesCtrl[i_ch][0], SAMPLES_IN_BUFFER, 1);
+			memcpy(&peqCoeffs[0], &deq->biquadCoeffsCtrl[0], 5 * sizeof(float));
+			biquad_trans(&_ctrlBuf[0], &peqCoeffs[0], &deq->biquadStatesCtrl[i_ch][0], SAMPLES_IN_BUFFER, 1);
+
+			float peak = 0.0f;
+			#pragma loop_count(SAMPLES_IN_BUFFER)
+			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+				float v = fabsf(_ctrlBuf[s]);
+				if (v > peak) peak = v;
+			}
+			ctrlPeak[i_ch] = peak;
 		}
 
-/*
-		// Step 1.2: update envelope with mean-value of all 16 samples
-		float ctrlSignalL = 0;
-		float ctrlSignalR = 0;
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			ctrlSignalL += fabsf(_bufOut[0][s]);
-			ctrlSignalR += fabsf(_bufOut[1][s]);
+		// Step 1.2: stereo-link (use the louder channel) and convert to dB
+		float ctrlSignal = ctrlPeak[0];
+		if (ctrlPeak[1] > ctrlSignal) {
+			ctrlSignal = ctrlPeak[1];
 		}
-		float ctrlSignal = ctrlSignalL;
-		if (ctrlSignalR > ctrlSignalL) {
-			ctrlSignal = ctrlSignalR;
+		ctrlSignal *= INT32_TO_FLOAT_NORM; // normalize control-signal between -1 and +1
+		if (ctrlSignal < FX_DYNAMICEQ_MIN_LEVEL) {
+			ctrlSignal = FX_DYNAMICEQ_MIN_LEVEL; // prevent log(0) = -inf
 		}
-		float ctrlSignal_dB = helperFcn_lin2db((ctrlSignal / (float)SAMPLES_IN_BUFFER) * INT32_TO_FLOAT_NORM);
-*/
-		// Step 1.2: update envelope with peak-value of all 16 samples
-		float ctrlSignalL = 0;
-		float ctrlSignalR = 0;
-		#pragma loop_count(SAMPLES_IN_BUFFER)
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			ctrlSignalL = fmax(fabsf(_bufOut[0][s]), ctrlSignalL);
-			ctrlSignalR = fmax(fabsf(_bufOut[1][s]), ctrlSignalR);
-		}
-		float ctrlSignal = ctrlSignalL;
-		if (ctrlSignalR > ctrlSignalL) {
-			ctrlSignal = ctrlSignalR;
-		}
-		float ctrlSignal_dB = helperFcn_lin2db(ctrlSignal * INT32_TO_FLOAT_NORM); // normalize control-signal between -1 and +1
+		float ctrlSignal_dB = helperFcn_lin2db(ctrlSignal);
 
-		float targetGainDb = 0.0f; // Default: 0 dB
-		float currentGainLinear;
-		if (ctrlSignal_dB > _deq[band].threshold) {
+		// Step 2: gain-computer (everything in dB)
+		// ==============================================================
+		float targetGainDb = 0.0f; // below threshold: no dynamic gain
+		if (ctrlSignal_dB > deq->threshold) {
 			// calculate the overshoot
-			float overshoot_dB = ctrlSignal_dB - _deq[band].threshold;
-			float delta_dB = overshoot_dB * (1.0f - (1.0f / _deq[band].ratio));
+			float overshoot_dB = ctrlSignal_dB - deq->threshold;
+			float delta_dB = overshoot_dB * (1.0f - (1.0f / deq->ratio));
 
-			// compress or expand signal
-			if (_deq[band].maxDynamicGain < 0) {
+			if (deq->maxDynamicGain < 0.0f) {
 				// reduction-mode / compression-mode
 				targetGainDb = -delta_dB;
-
-				// limit to maximum allowed negative dynamic gain
-				if (targetGainDb < _deq[band].maxDynamicGain) {
-					targetGainDb = _deq[band].maxDynamicGain;
+				if (targetGainDb < deq->maxDynamicGain) {
+					targetGainDb = deq->maxDynamicGain; // limit to maximum allowed negative dynamic gain
 				}
-
-				currentGainLinear = -helperFcn_db2lin(-targetGainDb);
 			}else{
 				// boost-mode / expander-mode
 				targetGainDb = delta_dB;
-
-				// limit to maximum allowed dynamic gain
-				if (targetGainDb > _deq[band].maxDynamicGain) {
-					targetGainDb = _deq[band].maxDynamicGain;
+				if (targetGainDb > deq->maxDynamicGain) {
+					targetGainDb = deq->maxDynamicGain; // limit to maximum allowed positive dynamic gain
 				}
-
-				currentGainLinear = helperFcn_db2lin(targetGainDb);
 			}
-		}else{
-			targetGainDb = 0.0f;
 		}
 
-		if (((currentGainLinear > _deq[band].envelope) && (_deq[band].maxDynamicGain > 0)) || ((currentGainLinear < _deq[band].envelope) && (_deq[band].maxDynamicGain < 0))) {
-			// Attack
-			_deq[band].envelope += _deq[band].attack * (currentGainLinear - _deq[band].envelope);
+		// Step 2.1: smooth the gain with attack/release (envelope is in dB)
+		// attack = gain moves away from 0dB, release = gain moves back to 0dB
+		int isAttack;
+		if (deq->maxDynamicGain < 0.0f) {
+			isAttack = (targetGainDb < deq->envelope);
 		}else{
-			// Release
-			_deq[band].envelope += _deq[band].release * (currentGainLinear - _deq[band].envelope);
+			isAttack = (targetGainDb > deq->envelope);
+		}
+		if (isAttack) {
+			deq->envelope += deq->attack * (targetGainDb - deq->envelope);
+		}else{
+			deq->envelope += deq->release * (targetGainDb - deq->envelope);
+		}
+
+		// Step 2.2: recalculate main-coefficients only if the gain changed noticeably
+		float totalGainDb = deq->staticGain + deq->envelope;
+		if (deq->coeffsDirty || (fabsf(totalGainDb - deq->appliedGainDb) > FX_DYNAMICEQ_GAIN_STEP_DB)) {
+			helperFcn_calcBiquadCoeffs(deq->type, deq->frequency, deq->Q, totalGainDb, &deq->biquadCoeffsMain[0], dsp.samplerate);
+			deq->appliedGainDb = totalGainDb;
+			deq->coeffsDirty = 0;
 		}
 	}
 
-
-
-	// Step 3: update coefficients and apply biquad-filter on all samples
+	// Step 3: assemble coefficients and apply biquad-filter on all samples
+	// peqCoeffs[] was used as scratch for the control-filter above,
+	// so it has to be filled again in every call
 	// ==============================================================
 	#if FX_DYNAMICEQ_BANDS == 1
-		helperFcn_calcBiquadCoeffs(_deq[band].type, _deq[band].frequency, _deq[band].Q, _deq[band].envelope + _deq[band].staticGain, &peqCoeffs[0], dsp.samplerate);
-	#elif FX_DYNAMICEQ_BANDS == 2
-		float peqCoeffsTmp[10];
-		helperFcn_calcBiquadCoeffs(_deq[0].type, _deq[0].frequency, _deq[0].Q, _deq[0].envelope + _deq[0].staticGain, &peqCoeffsTmp[0], dsp.samplerate);
-		helperFcn_calcBiquadCoeffs(_deq[1].type, _deq[1].frequency, _deq[1].Q, _deq[1].envelope + _deq[1].staticGain, &peqCoeffsTmp[5], dsp.samplerate);
+		memcpy(&peqCoeffs[0], &_deq[0].biquadCoeffsMain[0], 5 * sizeof(float));
+	#elif (FX_DYNAMICEQ_BANDS == 2) || (FX_DYNAMICEQ_BANDS == 3)
+		// first two sections are interleaved for SIMD
 		for (int i = 0; i < 5; i++) {
-			peqCoeffs[i * 2] = peqCoeffsTmp[i];
-			peqCoeffs[(i * 2) + 1] = peqCoeffsTmp[5 + i];
+			peqCoeffs[i * 2] = _deq[0].biquadCoeffsMain[i];
+			peqCoeffs[(i * 2) + 1] = _deq[1].biquadCoeffsMain[i];
 		}
-	#elif FX_DYNAMICEQ_BANDS == 3
-		float peqCoeffsTmp[10];
-		helperFcn_calcBiquadCoeffs(_deq[0].type, _deq[0].frequency, _deq[0].Q, _deq[0].envelope + _deq[0].staticGain, &peqCoeffsTmp[0], dsp.samplerate);
-		helperFcn_calcBiquadCoeffs(_deq[1].type, _deq[1].frequency, _deq[1].Q, _deq[1].envelope + _deq[1].staticGain, &peqCoeffsTmp[5], dsp.samplerate);
-		for (int i = 0; i < 5; i++) {
-			peqCoeffs[i * 2] = peqCoeffsTmp[i];
-			peqCoeffs[(i * 2) + 1] = peqCoeffsTmp[5 + i];
-		}
-		// last element is not interleaved
-		helperFcn_calcBiquadCoeffs(_deq[2].type, _deq[2].frequency, _deq[2].Q, _deq[2].envelope + _deq[2].staticGain, &peqCoeffs[10], dsp.samplerate);
+		#if FX_DYNAMICEQ_BANDS == 3
+			// last element is not interleaved
+			memcpy(&peqCoeffs[10], &_deq[2].biquadCoeffsMain[0], 5 * sizeof(float));
+		#endif
+	#else
+		#error "FX_DYNAMICEQ_BANDS must be 1, 2 or 3"
 	#endif
 
 	for (int i_ch = 0; i_ch < 2; i_ch++) {
-		memcpy(&_bufOut[i_ch][0], &_bufIn[i_ch][0], SAMPLES_IN_BUFFER * sizeof(float));
+		if (_bufOut[i_ch] != _bufIn[i_ch]) {
+			memcpy(&_bufOut[i_ch][0], &_bufIn[i_ch][0], SAMPLES_IN_BUFFER * sizeof(float));
+		}
 		biquad_trans(&_bufOut[i_ch][0], &peqCoeffs[0], &_biquadStates[i_ch][0], SAMPLES_IN_BUFFER, FX_DYNAMICEQ_BANDS);
 	}
 }
