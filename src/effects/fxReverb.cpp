@@ -27,9 +27,14 @@
   (https://github.com/Signalsmith-Audio/reverb-example-code) Thank You!
 */
 
+
 #include "fxReverb.h"
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
+
+// Program-memory: everything except process() runs only at startup or on parameter-changes.
+// So we let the compiler optimize these functions for size and only process() for speed.
+#pragma optimize_for_space
 
 #if FX_REVERB_ALTERNATIVE_POW == 1
 	// Fast power-of-10 approximation, with RMS error of 1.77%.
@@ -56,16 +61,28 @@
 #endif
 
 #if FX_REVERB_ALTERNATIVE_RND == 0
-	float randomInRange(float low, float high) {
-		float unitRand = fabsf((float)rand() / 2147483648.0f); // 2^31 = 2147483648.0f
+	static float randomInRange(float low, float high) {
+		float unitRand = fabsf((float)rand() * (1.0f / 2147483648.0f)); // 2^31 = 2147483648.0f (multiplication instead of division, identical result)
 		return low + unitRand * (high - low);
 	}
 #else
-	float randomInRangeAlt(int* rr, float low, float high) {
+	static float randomInRangeAlt(int* rr, float low, float high) {
 		*rr = NextRand(*rr);
-		float unitRand = (float)*rr/1073741824.0f; // 2^30 = 1073741824
+		float unitRand = (float)*rr * (1.0f / 1073741824.0f); // 2^30 = 1073741824
 		return low + unitRand * (high - low);
 	}
+#endif
+
+// ratio of the feedback delay-lines: 2^(c/N) -> delay-times are distributed exponentially between delay and delay*2
+#if FX_REVERB_INT_CHAN == 8
+	// constant table instead of powf() at runtime
+	static const float reverbDelayRatio[8] = {
+		1.0f, 1.0905077326652577f, 1.1892071150027210f, 1.2968395546510096f,
+		1.4142135623730951f, 1.5422108254079407f, 1.6817928305074290f, 1.8340080864093424f
+	};
+	#define FX_REVERB_DELAY_RATIO(c) (reverbDelayRatio[c])
+#else
+	#define FX_REVERB_DELAY_RATIO(c) (powf(2.0f, (float)(c) / (float)FX_REVERB_INT_CHAN))
 #endif
 
 /*
@@ -82,63 +99,6 @@ void householderMatrix(float* bufIn, float* bufOut) {
 	vecsaddf(&bufIn[0], sum, &bufOut[0], FX_REVERB_INT_CHAN);
 }
 */
-
-// SIMD-optimized Householder-Matrix
-#if FX_REVERB_INT_CHAN == 8
-	static inline void householderMatrix(float* __restrict bufIn, float* __restrict bufOut) {
-		// Step 1: load data into register
-		float r0 = bufIn[0];
-		float r1 = bufIn[1];
-		float r2 = bufIn[2];
-		float r3 = bufIn[3];
-		float r4 = bufIn[4];
-		float r5 = bufIn[5];
-		float r6 = bufIn[6];
-		float r7 = bufIn[7];
-
-		// Step 2: calculate sum (tree-structure for better Pipelining-Latency)
-		// instead of ((r0+r1)+r2)... we are calculating part-sums
-		float sumA = r0 + r1;
-		float sumB = r2 + r3;
-		float sumC = r4 + r5;
-		float sumD = r6 + r7;
-
-		float sumTotal = (sumA + sumB) + (sumC + sumD);
-
-		// Step 3: scaling-factor
-		const float scaleFactor = -2.0f / 8.0f;
-		float feedbackScalar = sumTotal * scaleFactor;
-
-		// Step 4: sum and write-back
-		bufOut[0] = r0 + feedbackScalar;
-		bufOut[1] = r1 + feedbackScalar;
-		bufOut[2] = r2 + feedbackScalar;
-		bufOut[3] = r3 + feedbackScalar;
-		bufOut[4] = r4 + feedbackScalar;
-		bufOut[5] = r5 + feedbackScalar;
-		bufOut[6] = r6 + feedbackScalar;
-		bufOut[7] = r7 + feedbackScalar;
-	}
-#else
-	static inline void householderMatrix(float* __restrict bufIn, float* __restrict bufOut) {
-		float sum = 0.0f;
-
-		// calculate sum
-		#pragma loop_count(FX_REVERB_INT_CHAN)
-		for (int i = 0; i < FX_REVERB_INT_CHAN; i++) {
-			sum += bufIn[i];
-		}
-
-		// pre-calculate sclaing-factors
-		const float scale = sum * (-2.0f / (float)FX_REVERB_INT_CHAN);
-
-		// vector-add (manual instead of using vecsaddf for better pipeline-integration)
-		#pragma loop_count(FX_REVERB_INT_CHAN)
-		for (int i = 0; i < FX_REVERB_INT_CHAN; i++) {
-			bufOut[i] = bufIn[i] + scale;
-		}
-	}
-#endif
 
 /*
 // regular implementation of Hadamard-matrix
@@ -168,8 +128,10 @@ void hadamardMatrix(float* buf) {
 */
 
 // SIMD-optimized iterative Hadamard-Transformation using Fast Walsh-Hadamard Transform
+// The scaling uses an individual gain per channel: +/-FX_REVERB_HADAMARD_SCALING
+// -> the random polarity-flip of the diffusor is included in the scaling (no extra loop, no branches)
 #if FX_REVERB_INT_CHAN == 8
-	static inline void hadamardMatrix(float* __restrict buf) {
+	static inline void hadamardMatrix(float* __restrict buf, const float* __restrict gain) {
 		// Step 1: preload data into register
 		float r0 = buf[0];
 		float r1 = buf[1];
@@ -182,84 +144,52 @@ void hadamardMatrix(float* buf) {
 
 		float temp; // temporary register for exchange-operations
 
-		// ==================================================
 		// Step 2: pairs (0,1), (2,3), (4,5), (6,7)
-		// ==================================================
-		// Butterfly 0-1
 		temp = r0; r0 = temp + r1; r1 = temp - r1;
-		// Butterfly 2-3
 		temp = r2; r2 = temp + r3; r3 = temp - r3;
-		// Butterfly 4-5
 		temp = r4; r4 = temp + r5; r5 = temp - r5;
-		// Butterfly 6-7
 		temp = r6; r6 = temp + r7; r7 = temp - r7;
 
-		// ==================================================
 		// Step 3: pairs (0,2), (1,3), (4,6), (5,7)
-		// ==================================================
-		// Butterfly 0-2
 		temp = r0; r0 = temp + r2; r2 = temp - r2;
-		// Butterfly 1-3
 		temp = r1; r1 = temp + r3; r3 = temp - r3;
-		// Butterfly 4-6
 		temp = r4; r4 = temp + r6; r6 = temp - r6;
-		// Butterfly 5-7
 		temp = r5; r5 = temp + r7; r7 = temp - r7;
 
-		// ==================================================
 		// Step 4: pairs (0,4), (1,5), (2,6), (3,7)
-		// ==================================================
-		// Butterfly 0-4
 		temp = r0; r0 = temp + r4; r4 = temp - r4;
-		// Butterfly 1-5
 		temp = r1; r1 = temp + r5; r5 = temp - r5;
-		// Butterfly 2-6
 		temp = r2; r2 = temp + r6; r6 = temp - r6;
-		// Butterfly 3-7
 		temp = r3; r3 = temp + r7; r7 = temp - r7;
 
-		// ==================================================
-		// Scaling and Write-Back
-		// ==================================================
-		// Der SHARC kann Multiplikation und Store oft pipelinen
-		const float scale = FX_REVERB_HADAMARD_SCALING;
-
-		buf[0] = r0 * scale;
-		buf[1] = r1 * scale;
-		buf[2] = r2 * scale;
-		buf[3] = r3 * scale;
-		buf[4] = r4 * scale;
-		buf[5] = r5 * scale;
-		buf[6] = r6 * scale;
-		buf[7] = r7 * scale;
+		// Scaling (incl. polarity) and Write-Back
+		buf[0] = r0 * gain[0];
+		buf[1] = r1 * gain[1];
+		buf[2] = r2 * gain[2];
+		buf[3] = r3 * gain[3];
+		buf[4] = r4 * gain[4];
+		buf[5] = r5 * gain[5];
+		buf[6] = r6 * gain[6];
+		buf[7] = r7 * gain[7];
 	}
 #else
-	static inline void hadamardMatrix(float* __restrict buf) {
+	static inline void hadamardMatrix(float* __restrict buf, const float* __restrict gain) {
 		// Iterative Butterfly-Structure (Fast Walsh-Hadamard Transform)
-		// H1 = [1]
-		// H2 = [1  1]
-		//      [1 -1]
-
 		// stepsize increases in each loop: 1,2,4,8,...
 		for (int h = 1; h < FX_REVERB_INT_CHAN; h <<= 1) {
-			// go through vector in chunks
 			for (int i = 0; i < FX_REVERB_INT_CHAN; i += (h << 1)) {
-				// butterfly-operations within chunks
 				for (int j = i; j < i + h; j++) {
 					float x = buf[j];
 					float y = buf[j + h];
-
-					// SIMD-friendly calculation
 					buf[j]     = x + y;
 					buf[j + h] = x - y;
 				}
 			}
 		}
 
-		// scale at the end (manual loop-unrolling helps the compiler here)
-		#pragma loop_count(FX_REVERB_INT_CHAN)
+		// scaling incl. polarity
 		for(int i = 0; i < FX_REVERB_INT_CHAN; i++) {
-			buf[i] *= FX_REVERB_HADAMARD_SCALING;
+			buf[i] *= gain[i];
 		}
 	}
 #endif
@@ -279,95 +209,83 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 
 	// map memory-pointers to desired address in external RAM (please let me know if you know a better option)
 	// initialize delay-lines in external memory
+	//
+	// Diffusion-step d covers a delay-range of roomsize / 2^(d+1): d0 = 50%, d1 = 25%, d2 = 12.5%, d3 = 6.25%
+	// Channel c of a step only uses delays within [range * c/N ... range * (c+1)/N], so every
+	// diffusor-line is sized to its own maximum delay (+1 sample for the head-position).
+	// The first diffusion-step gets only two different signals (inL on even and inR on odd channels),
+	// so all its channels share two input-lines (left/right) and read them with individual tail-offsets.
+	// All sizes are calculated with integer-shifts (ceil(x / 2^shift)) -> no float-library needed here.
+	float* inputLine[2];
+	int inputLineLength = ((FX_REVERB_BUFFER_SIZE + 1) >> 1) + 1;
+	for (int i = 0; i < 2; i++) {
+		inputLine[i] = (float*)(_memoryAddress);
+		_memoryAddress += (inputLineLength * sizeof(float));
+	}
+
 	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-		_diffusionDelayLineLength[d] = (int)ceilf((float)FX_REVERB_BUFFER_SIZE / (powf(2.0f, (float)d + 1.0f))); // d0 = 50%, d1 = 25%, d2 = 12.5% d3=6.25%
+		int shift = d + 1 + FX_REVERB_INT_CHAN_LOG2;
 
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			// first DiffusionStep takes roomsize/2 elements
-			// second DiffusionStep takes roomsize/4 elements
-			// third DiffusionStep takes roomsize/8 elements
-			// fourth DiffusionStep takes roomsize/16 elements
-			_diffusor[d][c].memory = (float*)(_memoryAddress);
-			_memoryAddress += (_diffusionDelayLineLength[d] * sizeof(float));
+			sDiffusor& diffusor = _diffusor[d][c];
+			diffusor.head = 0;
+			if (d == 0) {
+				diffusor.memory = inputLine[c & 1]; // even channels -> left, odd channels -> right
+				diffusor.memoryLength = inputLineLength;
+			}else{
+				diffusor.memory = (float*)(_memoryAddress);
+				diffusor.memoryLength = ((FX_REVERB_BUFFER_SIZE * (c + 1) + (1 << shift) - 1) >> shift) + 1;
+				_memoryAddress += (diffusor.memoryLength * sizeof(float));
+			}
 		}
 	}
 	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
 		// first channel takes roomsize elements
-		// second channel takes roomsize * 1.1 elements
+		// second channel takes roomsize * 1.09 elements
 		// ...
-		// last channel takes roomsize * 1.8 elements
+		// last channel takes roomsize * 1.83 elements
 		_delay[c].memory = (float*)(_memoryAddress);
-		_delay[c].memoryLength = (int)ceilf((float)FX_REVERB_BUFFER_SIZE * powf(2.0f, (float)c / (float)FX_REVERB_INT_CHAN));
-		_memoryAddress += (_delay[c].memoryLength * sizeof(float));
-	}
-
-	// we are using multiple clustered delay-lines in this effect
-	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-		_diffusionDelayLineHead[d] = 0;
-	}
-	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
+		_delay[c].memoryLength = (int)((float)FX_REVERB_BUFFER_SIZE * FX_REVERB_DELAY_RATIO(c)) + 1;
 		_delay[c].head = 0;
+		_delay[c].lowPassDelayState = 0.0f;
+		_memoryAddress += (_delay[c].memoryLength * sizeof(float));
 	}
 
 	//setParameters(150.0f, 3.0f, 14000.0f, 1.0f, 0.25f); // roomSizeMs, rt60 (time to fall to -60dB), feedback lowpass frequency, dry, wet
 	float defaultParameter[6] = {0.595662143529010460509f, 0.64696691629948498570967f, 1.0f, 0.25f, 150.0f, 7200};
 	rxData(defaultParameter, 6);
-
-	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-		_delay[c].lowPassDelayState = 0.0f;
-	}
 }
 
 fxReverb::~fxReverb() {
     // destructor
 }
 
-//#pragma section("seg_block2_code")
+#if FX_REVERB_SET_PARAMETERS == 1
 // human-friendly parameter-settings, but more expensive for the DSP
 void fxReverb::setParameters(float roomSizeMs, float rt60, float feedbackLowPassFreq, float dry, float wet) {
-	_roomSizeMs = roomSizeMs;
-	_loopsPerRt60 = rt60 / (roomSizeMs * 1.5f * 0.001f);
-	_dbPerCycle = -60.0f / _loopsPerRt60;
+	float loopsPerRt60 = rt60 / (roomSizeMs * 1.5f * 0.001f);
+	float dbPerCycle = -60.0f / loopsPerRt60;
 	#if FX_REVERB_ALTERNATIVE_POW == 0
 		// builtin-function
-		_feedbackDecayGain = helperFcn_db2lin(_dbPerCycle); //powf(10, _dbPerCycle * 0.05f); // decay = 10^(dBperCycle/20)  ->  -1.5dB/cycle = x0.85
+		_feedbackDecayGain = helperFcn_db2lin(dbPerCycle); //powf(10, dbPerCycle * 0.05f); // decay = 10^(dBperCycle/20)  ->  -1.5dB/cycle = x0.85
 	#else
 		// pow10-approximation
-		float tmp = _dbPerCycle * 0.05f;
+		float tmp = dbPerCycle * 0.05f;
 		Pow10(&tmp);
 		_feedbackDecayGain = tmp; // -1.5dB/cycle = x0.85
 	#endif
-	_delayLowPassCoeff = (2.0f * M_PI * feedbackLowPassFreq) / (_sampleRate + 2.0f * M_PI * feedbackLowPassFreq); // 7kHz = 43982,297150257105338477007365913 / 91982,297150257105338477007365913 <- alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c) = (2 * pi * 7000Hz) / (48000Hz + 2 * pi * 7000Hz)
+	_delayLowPassCoeff = (2.0f * M_PI * feedbackLowPassFreq) / (_sampleRate + 2.0f * M_PI * feedbackLowPassFreq); // alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c)
 	_dry = dry;
 	_wet = wet;
 
-	float diffusionMs = _roomSizeMs;
-	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-		diffusionMs *= 0.5f; // first element has 50% of desired roomSize, next 25%, next 12.5% and so on
-		float diffusionDelaySamplesRange = diffusionMs * _sampleRate * 0.001f;
-
-		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			float rangeLow = diffusionDelaySamplesRange * (float)c / (float)FX_REVERB_INT_CHAN;
-			float rangeHigh = diffusionDelaySamplesRange * (float)(c + 1) / (float)FX_REVERB_INT_CHAN;
-			#if FX_REVERB_ALTERNATIVE_RND == 0
-				_diffusor[d][c].delayLineTailOffset = randomInRange(rangeLow, rangeHigh);
-			#else
-				_diffusor[d][c].delayLineTailOffset = randomInRangeAlt(&rr, rangeLow, rangeHigh);
-			#endif
-			_diffusor[d][c].flipPolarities = rand() % 2;
-		}
-	}
-
-	// calculate the delay for multichannel-feedback
-	// distribute delay times exponentially between delayMs and delayMs*2
-	float delayLineTailOffsetBase = (_roomSizeMs * _sampleRate * 0.001f);
-	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-		_delay[c].tailOffset = powf(2.0f, (float)c / (float)FX_REVERB_INT_CHAN) * delayLineTailOffsetBase;
-	}
+	calcDiffusors(roomSizeMs);
+	calcFeedbackDelays(roomSizeMs * _sampleRate * 0.001f);
 }
+#endif
 
 void fxReverb::rxData(float data[], int len) {
 	// data received from x32ctrl
+	// data[0] = feedbackDecayGain, data[1] = lowPassCoeff, data[2] = dry, data[3] = wet, data[4] = roomSizeMs, data[5] = feedback-delay in samples
 	if (len != 6) return;
 
 	_feedbackDecayGain = data[0];
@@ -375,86 +293,75 @@ void fxReverb::rxData(float data[], int len) {
 	_dry = data[2];
 	_wet = data[3];
 
-	float diffusionMs = data[4];
+	calcDiffusors(data[4]);
+	calcFeedbackDelays(data[5]);
+}
+
+// calculate random tail-offsets and polarities of the diffusors
+void fxReverb::calcDiffusors(float roomSizeMs) {
+	const float invChan = 1.0f / (float)FX_REVERB_INT_CHAN; // power of 2 -> multiplication gives identical result to division
+
+	float diffusionMs = roomSizeMs;
 	for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
 		diffusionMs *= 0.5f; // first element has 50% of desired roomSize, next 25%, next 12.5% and so on
 		float diffusionDelaySamplesRange = diffusionMs * _sampleRate * 0.001f;
 
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			float rangeLow = diffusionDelaySamplesRange * (float)c / (float)FX_REVERB_INT_CHAN;
-			float rangeHigh = diffusionDelaySamplesRange * (float)(c + 1) / (float)FX_REVERB_INT_CHAN;
+			sDiffusor& diffusor = _diffusor[d][c];
+			float rangeLow = diffusionDelaySamplesRange * (float)c * invChan;
+			float rangeHigh = diffusionDelaySamplesRange * (float)(c + 1) * invChan;
 			#if FX_REVERB_ALTERNATIVE_RND == 0
-				_diffusor[d][c].delayLineTailOffset = randomInRange(rangeLow, rangeHigh);
+				int tailOffset = randomInRange(rangeLow, rangeHigh);
 			#else
-				_diffusor[d][c].delayLineTailOffset = randomInRangeAlt(&rr, rangeLow, rangeHigh);
+				int tailOffset = randomInRangeAlt(&rr, rangeLow, rangeHigh);
 			#endif
-			_diffusor[d][c].flipPolarities = rand() % 2;
-		}
-	}
 
-	// calculate the delay for multichannel-feedback
-	// distribute delay times exponentially between delayMs and delayMs*2
-	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-		_delay[c].tailOffset = powf(2.0f, (float)c / (float)FX_REVERB_INT_CHAN) * data[5];
+			// the delay-lines are sized individually, so make sure we never read outside of the line
+			// (only relevant if roomSize exceeds FX_REVERB_DELAY_MS_MAX)
+			if (tailOffset < 0) {
+				tailOffset = 0;
+			}else if (tailOffset > (diffusor.memoryLength - 1)) {
+				tailOffset = diffusor.memoryLength - 1;
+			}
+			diffusor.delayLineTailOffset = tailOffset;
+
+			// random polarity-flip is included into the hadamard-scaling
+			_diffusorGain[d][c] = (rand() % 2) ? -FX_REVERB_HADAMARD_SCALING : FX_REVERB_HADAMARD_SCALING;
+		}
 	}
 }
 
-void fxReverb::process() {
-	/*
-	if (_startup) {
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			_bufOut[0][s] = 0;
-			_bufOut[1][s] = 0;
+// calculate the delay for multichannel-feedback
+// distribute delay times exponentially between delay and delay*2
+void fxReverb::calcFeedbackDelays(float delaySamplesBase) {
+	for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
+		int tailOffset = FX_REVERB_DELAY_RATIO(c) * delaySamplesBase;
+
+		// make sure we never read outside of the delay-line
+		if (tailOffset < 1) {
+			tailOffset = 1;
+		}else if (tailOffset > (_delay[c].memoryLength - 1)) {
+			tailOffset = _delay[c].memoryLength - 1;
 		}
-
-		// last delay-line has the longest delay, so check if this delay-line is set to 0 already
-		if (_delay[FX_REVERB_INT_CHAN - 1].head == (_delay[FX_REVERB_INT_CHAN - 1].memoryLength - 1)) {
-			for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-				_diffusionDelayLineHead[d] = 0;
-			}
-			for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-				_delay[c].head = 0;
-			}
-
-			_startup = false;
-
-			return;
-		}
-
-		for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-			for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-				for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-					_diffusor[d][c].memory[_diffusionDelayLineHead[d]] = 0.0f;
-
-					if (_diffusionDelayLineHead[d] < (_diffusionDelayLineLength[d]-1)) {
-						_diffusionDelayLineHead[d]++;
-					}
-
-				}
-			}
-		}
-		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				_delay[c].memory[_delay[c].head] = 0.0f;
-
-				if (_delay[c].head < (_delay[c].memoryLength-1)) {
-					_delay[c].head++;
-				}
-			}
-		}
-
-		return;
+		_delay[c].tailOffset = tailOffset;
 	}
-	*/
+}
 
+// the realtime-part is optimized for speed again
+#pragma optimize_for_speed
+
+void fxReverb::process() {
+	// Startup (original mechanism): the external RAM contains random data after power-up.
+	// For 6000 blocks (16 samples every 333us = 2 seconds) all reads from the delay-lines return zero
+	// and the feedback-lines are filled with zeros. This overwrites every delay-line completely
+	// (the longest line needs 2 * FX_REVERB_BUFFER_SIZE samples) before the reverb starts working.
 	if (_startup) {
 		_startupCounter++;
-
-		// we are processing 16 samples every 333us -> this will wait 5 seconds
 		if (_startupCounter > (2 * 3000)) {
 			_startup = false;
 		}
 	}
+	const bool startup = _startup;
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
@@ -462,200 +369,107 @@ void fxReverb::process() {
 		// =================================
 		float inL = _bufIn[0][s];
 		float inR = _bufIn[1][s];
-		#if FX_REVERB_INT_CHAN == 8
-			_fxBuf[0] = inL; _fxBuf[1] = inR;
-			_fxBuf[2] = inL; _fxBuf[3] = inR;
-			_fxBuf[4] = inL; _fxBuf[5] = inR;
-			_fxBuf[6] = inL; _fxBuf[7] = inR;
-		#else
-			for (int c = 0; c < FX_REVERB_INT_CHAN; c+=2) {
-				_fxBufInput[c] = inL;
-				_fxBufInput[c + 1] = inR;
-			}
-		#endif
+		for (int c = 0; c < FX_REVERB_INT_CHAN; c += 2) {
+			_fxBuf[c] = inL;
+			_fxBuf[c + 1] = inR;
+		}
 
 
 
 		// Step 2: diffusion-process (_fxBuf[] -> diffusionDelay[] -> _fxBuf[])
 		// =================================
+		// In the first diffusion-step all even/odd channels share one input-line, so they write the
+		// identical sample to the same address. This keeps a single, compact loop for all steps.
 		#pragma loop_count(FX_REVERB_DIFFUSION_STEPS)
 		for (int d = 0; d < FX_REVERB_DIFFUSION_STEPS; d++) {
-			// pointer to Delay-Line. Mitigates [d][i]-indirection within inner loop
-			int& head = _diffusionDelayLineHead[d];
-
 			// Step 2.1: Write and read data to/from delay-line
 			#pragma loop_count(FX_REVERB_INT_CHAN)
 			for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
 	        	// pointer to Delay-Line. Mitigates [d][i]-indirection within inner loop
 				sDiffusor& diffusor = _diffusor[d][c];
+				int head = diffusor.head;
 
-				#if FX_REVERB_INT_CHAN == 8
-					diffusor.memory[head] = _fxBuf[c];
-				#else
-					diffusor.memory[head] = _fxBufInput[c];
-				#endif
+				diffusor.memory[head] = _fxBuf[c];
 
-				// Step 2.2: Read data from delay-line
 				int tail = head - diffusor.delayLineTailOffset;
 				if (tail < 0) {
-					tail += _diffusionDelayLineLength[d];
+					tail += diffusor.memoryLength;
 				}
-				if (_startup) {
-					_fxBuf[c] = 0;
-				}else{
-					_fxBuf[c] = diffusor.memory[tail];
+				_fxBuf[c] = startup ? 0.0f : diffusor.memory[tail];
+
+				head++;
+				if (head == diffusor.memoryLength) {
+					head = 0;
 				}
+				diffusor.head = head;
 			}
 
-			// Step 2.2: mix with Hadamard Matrix
-			hadamardMatrix(_fxBuf);
-
-			// Step 2.3: Flip some polarities
-			#pragma loop_count(FX_REVERB_INT_CHAN)
-			for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-				if (_diffusor[d][c].flipPolarities) {
-					_fxBuf[c] = -_fxBuf[c];
-				}
-			}
-
-			// Increase the delay-head-pointer after last Diffusor
-			head++;
-			if (head == _diffusionDelayLineLength[d]) {
-				head = 0;
-			}
+			// Step 2.2: mix with Hadamard Matrix (incl. random polarity-flip)
+			hadamardMatrix(_fxBuf, _diffusorGain[d]);
 		}
 
 
 
 		// Step 3: feedbackProcess (_fxBuf[] + delay[] * decay -> delay[] -> _fxBufOutput[])
 		// =================================
-		// Step 3.1: read delayed data from delay-line
+		// Step 3.1: read delayed data from delay-line and calculate sum for the householder-matrix
+		float sum = 0.0f;
 		#pragma loop_count(FX_REVERB_INT_CHAN)
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
 			int tail = _delay[c].head - _delay[c].tailOffset;
 			if (tail < 0) {
 				tail += _delay[c].memoryLength;
 			}
-			if (_startup) {
-				_fxBufOutput[c] = 0;
-			}else{
-				_fxBufOutput[c] = _delay[c].memory[tail];
-			}
+			float x = startup ? 0.0f : _delay[c].memory[tail];
+			_fxBufOutput[c] = x;
+			sum += x;
 		}
 
-		// Step 3.2: calculate householder-matrix
-		householderMatrix(&_fxBufOutput[0], &_fxBufFeedback[0]);
-
+		// Step 3.2: householder-matrix, low-pass and write feedback-data to delay-line
+		// householder: feedback[c] = output[c] - 2/N * sum(output)
+		float householder = sum * (-2.0f / (float)FX_REVERB_INT_CHAN);
 		#pragma loop_count(FX_REVERB_INT_CHAN)
 		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			// implement low-pass-filter on the feedback-line
-			// lowpass: output = zoutput + coeff * (input - zoutput)
-			float filtered = _delay[c].lowPassDelayState + _delayLowPassCoeff * (_fxBufFeedback[c] - _delay[c].lowPassDelayState);
-			_delay[c].lowPassDelayState = filtered;
+			sDelay& delay = _delay[c];
+
+			// low-pass-filter on the feedback-line: output = zoutput + coeff * (input - zoutput)
+			float state = delay.lowPassDelayState;
+			float filtered = state + _delayLowPassCoeff * ((_fxBufOutput[c] + householder) - state);
+			delay.lowPassDelayState = filtered;
 
 			// SHARC is able to calculate MAC (Multiply-Accumulate)
-			if (_startup) {
-				_fxBuf[c] = 0;
-			}else{
-				_fxBuf[c] += filtered * _feedbackDecayGain;
-			}
-
-			// feedback without lowpass-filter
-			//_fxBuf[c] += _fxBufFeedback[c] * _feedbackDecayGain;
-		}
-
-
-		// Step 3.3: write feedback-data to delay-line
-		#pragma loop_count(FX_REVERB_INT_CHAN)
-		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			int& head = _delay[c].head;
-			if (_startup) {
-				_delay[c].memory[head] = 0;
-			}else{
-				_delay[c].memory[head] = _fxBuf[c];
-			}
+			int head = delay.head;
+			delay.memory[head] = startup ? 0.0f : (_fxBuf[c] + filtered * _feedbackDecayGain);
 
 			head++;
-			if (head == _delay[c].memoryLength) {
+			if (head == delay.memoryLength) {
 				head = 0;
 			}
+			delay.head = head;
 		}
 
-
-
-
-/*
-		// DEBUG: test write/read to SDRAM (_fxBuf[] -> delay[] -> _fxBufOutput[])
-		for (int c = 0; c < FX_REVERB_INT_CHAN; c++) {
-			int& head = _delay[c].head;
-
-			// write to SDRAM
-			_delay[c].memory[head] = _fxBuf[c];
-
-			// read from SDRAM
-			int tail = head - 1;
-			if (tail < 0) {
-				tail += _delay[c].memoryLength;
-			}
-			_fxBufOutput[c] = _delay[c].memory[tail];
-
-			head++;
-			if (head >= _delay[c].memoryLength) {
-				head = 0;
-			}
-		}
-*/
-/*
-		// DEBUG: direct copy input to output
-		for (int i = 0; i < FX_REVERB_INT_CHAN; i++) {
-			_fxBufOutput[i] = _fxBuf[i];
-		}
-*/
 
 
 		// Step 4: generate output-signal
 		// =================================
-		// Step 4.2: mix all channels back to stereo
-		#if FX_REVERB_INT_CHAN == 8
-			#if FX_REVERB_AVERAGE_OUTPUT == 1
-				float verb0 = _fxBufOutput[0];
-				float verb1 = _fxBufOutput[1];
-				float verb2 = _fxBufOutput[2];
-				float verb3 = _fxBufOutput[3];
-				float verb4 = _fxBufOutput[4];
-				float verb5 = _fxBufOutput[5];
-				float verb6 = _fxBufOutput[6];
-				float verb7 = _fxBufOutput[7];
-				float sumL = (verb0 + verb2) + (verb4 + verb6);
-				float sumR = (verb1 + verb3) + (verb5 + verb7);
+		#if FX_REVERB_AVERAGE_OUTPUT == 1
+			// mix all channels back to stereo
+			float sumL = 0.0f;
+			float sumR = 0.0f;
+			for (int c = 0; c < FX_REVERB_INT_CHAN; c += 2) {
+				sumL += _fxBufOutput[c];
+				sumR += _fxBufOutput[c + 1];
+			}
 
-				float scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
-				_bufOut[0][s] = (inL * _dry) + (sumL * scaledWet);
-				_bufOut[1][s] = (inR * _dry) + (sumR * scaledWet);
-			#else
-				// take fxOutput 1/2 as left/right-channel directly
-				_bufOut[0][s] = (inL * _dry) + (_fxBufOutput[0] * _wet);
-				_bufOut[1][s] = (inR * _dry) + (_fxBufOutput[1] * _wet);
-			#endif
+			float scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
+			_bufOut[0][s] = (inL * _dry) + (sumL * scaledWet);
+			_bufOut[1][s] = (inR * _dry) + (sumR * scaledWet);
 		#else
-			// general calculation for different amount of channels
-			#if FX_REVERB_AVERAGE_OUTPUT == 1
-				float sumL = 0.0f;
-				float sumR = 0.0f;
-				for (int c = 0; c < FX_REVERB_INT_CHAN; c+=2) {
-					// Output Calculation
-					sumL += _fxBufOutput[c];
-					sumR += _fxBufOutput[c + 1];
-				}
-
-				float scaledWet = _wet * (2.0f / (float)FX_REVERB_INT_CHAN);
-				_bufOut[0][s] = (inL * _dry) + (sumL * scaledWet);
-				_bufOut[1][s] = (inR * _dry) + (sumR * scaledWet);
-			#else
-				// take fxOutput 1/2 as left/right-channel directly
-				_bufOut[0][s] = (inL * dry) + (_fxBufOutput[0] * wet);
-				_bufOut[1][s] = (inR * dry) + (_fxBufOutput[1] * wet);
-			#endif
+			// take fxOutput 1/2 as left/right-channel directly
+			_bufOut[0][s] = (inL * _dry) + (_fxBufOutput[0] * _wet);
+			_bufOut[1][s] = (inR * _dry) + (_fxBufOutput[1] * _wet);
 		#endif
 	}
 }
+
+#pragma optimize_as_cmd_line
