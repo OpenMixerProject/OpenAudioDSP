@@ -2,7 +2,7 @@
 #define DEFINES_H_
 
 #define FX_USE_REVERB				1	// this effect takes a lot of ressource so that Multiband-Compressor and DynamicEQ cannot be used at the moment
-#define FX_USE_DEFEEDBACK			1
+#define FX_USE_DEFEEDBACK			0
 #define FX_USE_MULTIBANDCOMPRESSOR	0	// this effect takes a lot of ressources and cannot be used together with reverb
 #define FX_USE_DYNAMICEQ			0	// this effect takes a lot of ressources and cannot be used together with reverb
 
