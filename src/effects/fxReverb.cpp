@@ -471,5 +471,3 @@ void fxReverb::process() {
 		#endif
 	}
 }
-
-#pragma optimize_as_cmd_line
