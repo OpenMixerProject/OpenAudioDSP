@@ -1,9 +1,9 @@
 #ifndef __FXOVERDRIVE_H_
 #define __FXOVERDRIVE_H_
 
-#if FX_USE_OVERDRIVE == 1
-
 #include "fxBase.h"
+
+#if FX_USE_OVERDRIVE == 1
 
 #define FX_OVERDRIVE_COEFF_LENGTH 69
 
