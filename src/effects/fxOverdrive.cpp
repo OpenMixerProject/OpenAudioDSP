@@ -46,6 +46,8 @@
 
 #include "fxOverdrive.h"
 
+#if FX_USE_OVERDRIVE == 1
+
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
 #define FX_OD_DCBLOCK_COEF		0.999f		// DC-blocker after the clipper (approx. 7.6Hz @ 48kHz)
@@ -275,3 +277,5 @@ void fxOverdrive::process() {
 	_levelApplied = _level;
 	_mixApplied = _mix;
 }
+
+#endif

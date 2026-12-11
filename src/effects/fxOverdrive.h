@@ -1,6 +1,8 @@
 #ifndef __FXOVERDRIVE_H_
 #define __FXOVERDRIVE_H_
 
+#if FX_USE_OVERDRIVE == 1
+
 #include "fxBase.h"
 
 #define FX_OVERDRIVE_COEFF_LENGTH 69
@@ -57,5 +59,7 @@ class fxOverdrive : public fx {
         inline float shape(float x);
         inline float shapeAntiderivative(float x);
 };
+
+#endif
 
 #endif /* FXOVERDRIVE_H_ */

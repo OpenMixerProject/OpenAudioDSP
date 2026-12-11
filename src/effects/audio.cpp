@@ -49,6 +49,7 @@
 	#include "fxDynamicEQ.h"
 	#include "fxDeFeedback.h"
 	#include "fxMatrixUpmixer.h"
+	#include "fxGuitarAmp.h"
 #endif
 
 /*
@@ -212,7 +213,9 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 				fxSlots[fxSlot] = new fxTransientshaper(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				break;
 			case FX_OVERDRIVE:
-				fxSlots[fxSlot] = new fxOverdrive(fxSlot, fxInBuf, fxOutBuf, channelMode);
+				#if FX_USE_OVERDRIVE == 1
+					fxSlots[fxSlot] = new fxOverdrive(fxSlot, fxInBuf, fxOutBuf, channelMode);
+				#endif
 				break;
 			case FX_DELAY:
 				fxSlots[fxSlot] = new fxDelay(fxSlot, fxInBuf, fxOutBuf, channelMode);
@@ -242,6 +245,11 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
 					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
 					fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+				#endif
+				break;
+			case FX_GUITARAMP:
+				#if FX_USE_GUITARAMP == 1
+					fxSlots[fxSlot] = new fxGuitarAmp(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
 				break;
 			//case FX_DEMO:
