@@ -14,6 +14,17 @@ L1 RAM into 48-bit ProgramMemory (PM) and 32-bit DataMemory (DM)
 
 
 
+//   mem_block2_pm48         { TYPE(PM RAM) START(0x000C0000) END(0x000C110F) WIDTH(48) } // 80% of block2 for ProgramMemory
+//   mem_block2_dm32         { TYPE(DM RAM) START(0x000C1998) END(0x000C1FFF) WIDTH(32) } // 20% of block2 for DataMemory
+//   mem_block2_pm48         { TYPE(PM RAM) START(0x000C0000) END(0x000C0FFF) WIDTH(48) } // 75% of block2 for ProgramMemory
+//   mem_block2_dm32         { TYPE(DM RAM) START(0x000C1800) END(0x000C1FFF) WIDTH(32) } // 25% of block2 for DataMemory
+//   mem_block2_pm48         { TYPE(PM RAM) START(0x000C0000) END(0x000C0AA9) WIDTH(48) } // 50% of block2 for ProgramMemory
+//   mem_block2_dm32         { TYPE(DM RAM) START(0x000C1000) END(0x000C1FFF) WIDTH(32) } // 50% of block2 for DataMemory
+   mem_block2_pm48         { TYPE(PM RAM) START(0x000C0000) END(0x000C1500) WIDTH(48) } // 95% of block2 for ProgramMemory
+   mem_block2_dm32         { TYPE(DM RAM) START(0x000C1FF0) END(0x000C1FFF) WIDTH(32) } // 5% of block2 for DataMemory
+
+
+
 When these memories are defined, we have to define the individual sections:
 	Block 0 is used for 100% 48-bit ProgramMemory (PM) by default
 	Block 1 is used for 32-bit DataMemory (DM) and the Stack-Memory by default
