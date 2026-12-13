@@ -1,36 +1,52 @@
-# Neural Network Training for De-Feedback-Plugin
-This folder contains a training-environment for the neural network plugin "DeFeedback" of OpenX32. This plugin allows the removal of feedback-noises within the live-application. It does not use the classical approach of an FFT to detect a peak within the frequency-band but uses a pre-trained neural network to detect feedback-noise. If this kind of noise is detected, the volume of the audio is reduced to a minimum to remove the feedback.
+# Training environment for fxDeFeedback v2
 
-This is a very basic approach of such kind of plugin but it is already working and can be used as a basis for more advanced algorithms.
+No PyTorch needed: only `g++` and `python3` with `numpy`.
 
-## Training of the neural network
-The training is done using PyTorch which can be installed under Linux with the following commands:
+The features are calculated by the **original plugin code** (`../src/fxDeFeedback.cpp`, compiled with
+`-DDFB_PC_TEST`), so training and DSP always use exactly the same feature extraction.
 
-    sudo apt install python3-torch python3-torchaudio python3-numpy 
+## 1. Build the testbench
 
-Be aware: this will install software with more than 10 GB in size!
+    sh build.sh          # creates ./dfb_sim
 
-After the installation, prepare at least one pair of audio: one file with clean audio, and the second file with the same audio, but with disturbances. Make sure, that both files are of the same length and contain the same audio as the differences will be used for training the neural network.
+## 2. Create training data
 
-Then edit the python-script and enter your filenames at the end:
+Synthetic (music + simulated acoustic feedback loop, labels are generated automatically):
 
-    # list of training-audio-files (Dry, Disturbed)
-    my_files = [
-        ('audio_ref.wav', 'audio_500Hz.wav'),
-        ('audio_ref.wav', 'audio_750Hz.wav'),
-        ('audio_ref.wav', 'audio_1000Hz.wav'),
-        ('audio_ref.wav', 'audio_2000Hz.wav')
-    ]
+    ./dfb_sim synthfeatures train.csv 200
+    ./dfb_sim synthfeatures val.csv 40 1000      # validation with other seeds
 
-The python-script will create a file called "coeffs.h" that will contain the necessary coefficients for the DeFeedback-plugin. Copy it to "src/effects/fxDeFeedback_coeffs.h" in OpenAudioDSP to use your new model.
+Your own recordings (pairs: clean audio / same audio with feedback, same length, same alignment):
 
-## Offline-Tests
-To test this plugin you can use the file "de_feedback_test.c" to test the coefficients using any linux-machine you like. After creating the file coeffs.h you can compile this software with the following command:
+    ./dfb_sim wavfeatures audio_ref.wav audio_500Hz.wav my.csv     # appends to my.csv
+    ./dfb_sim wavfeatures audio_ref.wav audio_1000Hz.wav my.csv
 
-    gcc de_feedback_test.c -o de_feedback_test -lsndfile -lm
+Labels: a track is positive if the disturbed file is > 10 dB above the clean file at this frequency,
+negative below 4 dB, in between it is skipped. Positive examples are limited to the first 1.5 s after the
+feedback has risen above the music at this frequency, because the plugin has to act during the build-up phase.
+For best results use **real feedback recordings**: record the mic signal while slowly raising the gain until it
+starts to howl, plus a recording of the same performance at low gain (or the dry signal from the console).
+Pure added sine beeps (like in v1) only teach "steady tone = feedback" and increase false triggers on music.
 
-Then start the software with the following command:
+## 3. Train
 
-    ./de_feedback_test inputWithFeedback.wav output.wav
+    python3 trainFeatures.py train.csv my.csv --val val.csv --out fxDeFeedback_coeffs.h
 
-If the effect is not audible make sure the audio-level is high enought as the offline-demo does not use any kind of compression/limiting like the DSP-plugin.
+`--negweight` (default 2) weights false triggers more strongly. Copy the generated `fxDeFeedback_coeffs.h` to
+`src/effects/` in OpenAudioDSP and rebuild the testbench to check the result.
+
+## 4. Test
+
+    ./dfb_sim fftcheck                       # FFT of the plugin vs. reference DFT
+    ./dfb_sim sweep 12                       # added stable gain in 12 simulated rooms
+    ./dfb_sim music 10                       # false triggers in 10 minutes of music without feedback
+    ./dfb_sim loop 5 3 out.wav [nosupp]      # one room, +5 dB above MSG, writes the speaker signal
+    ./dfb_sim process in.wav out.wav         # open loop, like de_feedback_test of v1
+
+Parameters for experiments via environment: `DFB_SENS=0.3 DFB_DEPTH=-12 DFB_HOLD=5 ./dfb_sim sweep 8`
+
+## Files
+
+- `dfb_sim.cpp` – testbench, WAV I/O, synthetic music, room simulation, feature export
+- `trainFeatures.py` – numpy MLP training (Adam, class weighting) and header export
+- `pc/` – PC stubs of `dsp2.h`/`defines.h`, plus copies of `fxBase` and `helperFcn` from OpenAudioDSP

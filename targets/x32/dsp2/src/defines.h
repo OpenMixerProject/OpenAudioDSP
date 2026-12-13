@@ -44,6 +44,17 @@
 	#define FX_USE_OVERDRIVE 			0
 #endif
 
+// user wants both demanding plugins -> disable more high-level plugins
+#if ((FX_USE_DEFEEDBACK == 1) && (FX_USE_UPMIXER == 1))
+	//#undef FX_USE_REVERB
+	#undef FX_USE_DYNAMICEQ
+	#undef FX_USE_GUITARAMP
+
+	//#define FX_USE_REVERB				0
+	#define FX_USE_DYNAMICEQ			0
+	#define FX_USE_GUITARAMP			0
+#endif
+
 
 // DSP2 receives 24 Audio-channels from DSP1
 // Channel 1-8		-> FX Sends 1-8
