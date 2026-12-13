@@ -205,7 +205,7 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 	_bufOut[0] = bufOut[0];
 	_bufOut[1] = bufOut[1];
 
-	_startupCounter = 0;
+	_extMem = (float*)(_memoryAddress);
 
 	// map memory-pointers to desired address in external RAM (please let me know if you know a better option)
 	// initialize delay-lines in external memory
@@ -251,6 +251,10 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 		_memoryAddress += (_delay[c].memoryLength * sizeof(float));
 	}
 
+	// size of the available SDRAM. Will be cleared in startup-process lateron.
+	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemClearPos = 0;
+
 	//setParameters(150.0f, 3.0f, 14000.0f, 1.0f, 0.25f); // roomSizeMs, rt60 (time to fall to -60dB), feedback lowpass frequency, dry, wet
 	float defaultParameter[6] = {0.595662143529010460509f, 0.64696691629948498570967f, 1.0f, 0.25f, 150.0f, 7200};
 	rxData(defaultParameter, 6);
@@ -258,6 +262,11 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 
 fxReverb::~fxReverb() {
     // destructor
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] = 0;
+		_bufOut[1][s] = 0;
+	}
 }
 
 #if FX_REVERB_SET_PARAMETERS == 1
@@ -351,17 +360,24 @@ void fxReverb::calcFeedbackDelays(float delaySamplesBase) {
 #pragma optimize_for_speed
 
 void fxReverb::process() {
-	// Startup (original mechanism): the external RAM contains random data after power-up.
-	// For 6000 blocks (16 samples every 333us = 2 seconds) all reads from the delay-lines return zero
-	// and the feedback-lines are filled with zeros. This overwrites every delay-line completely
-	// (the longest line needs 2 * FX_REVERB_BUFFER_SIZE samples) before the reverb starts working.
 	if (_startup) {
-		_startupCounter++;
-		if (_startupCounter > (2 * 3000)) {
+		// clear the used SD-RAM
+		int end = _extMemClearPos + 1024;
+		if (end > _extMemSize) end = _extMemSize;
+		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;
+		_extMemClearPos = end;
+
+		for (int ch = 0; ch < 2; ch++) {
+			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) _bufOut[ch][i] = 0.0f;
+		}
+
+		if (_extMemClearPos >= _extMemSize) {
+			// buffer is empty -> clear read/write-positions and start effect
+			_extMemClearPos = 0;
 			_startup = false;
 		}
+		return;
 	}
-	const bool startup = _startup;
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
@@ -373,7 +389,6 @@ void fxReverb::process() {
 			_fxBuf[c] = inL;
 			_fxBuf[c + 1] = inR;
 		}
-
 
 
 		// Step 2: diffusion-process (_fxBuf[] -> diffusionDelay[] -> _fxBuf[])
@@ -395,7 +410,7 @@ void fxReverb::process() {
 				if (tail < 0) {
 					tail += diffusor.memoryLength;
 				}
-				_fxBuf[c] = startup ? 0.0f : diffusor.memory[tail];
+				_fxBuf[c] = diffusor.memory[tail];
 
 				head++;
 				if (head == diffusor.memoryLength) {
@@ -420,7 +435,7 @@ void fxReverb::process() {
 			if (tail < 0) {
 				tail += _delay[c].memoryLength;
 			}
-			float x = startup ? 0.0f : _delay[c].memory[tail];
+			float x = _delay[c].memory[tail];
 			_fxBufOutput[c] = x;
 			sum += x;
 		}
@@ -439,7 +454,7 @@ void fxReverb::process() {
 
 			// SHARC is able to calculate MAC (Multiply-Accumulate)
 			int head = delay.head;
-			delay.memory[head] = startup ? 0.0f : (_fxBuf[c] + filtered * _feedbackDecayGain);
+			delay.memory[head] = (_fxBuf[c] + filtered * _feedbackDecayGain);
 
 			head++;
 			if (head == delay.memoryLength) {

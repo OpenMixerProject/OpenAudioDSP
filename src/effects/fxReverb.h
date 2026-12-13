@@ -108,7 +108,9 @@ class fxReverb : public fx {
     	float _dry;
     	float _wet;
 
-    	int _startupCounter;
+		float* _extMem;
+		int _extMemSize;
+		int _extMemClearPos;
 
     	// temporary storages
     	float _fxBuf[FX_REVERB_INT_CHAN];

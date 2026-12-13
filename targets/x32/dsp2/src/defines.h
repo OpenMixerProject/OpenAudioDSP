@@ -8,7 +8,7 @@
 #define FX_USE_OVERDRIVE			1
 #define FX_USE_GUITARAMP			1
 #define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
-#define FX_USE_UPMIXER				1	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
 
 // special functions
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)

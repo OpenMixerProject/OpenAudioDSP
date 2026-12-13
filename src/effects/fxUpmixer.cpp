@@ -139,7 +139,6 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	// size of the available SDRAM. Will be cleared in startup-process lateron.
 	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
 	_extMemClearPos = 0;
-	_startup = true;
 
 	// set internal parameters
 	_delayLineHead = 0;
