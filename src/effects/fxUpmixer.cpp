@@ -1,20 +1,30 @@
 /*
- * Stereo -> 5.1 Upmixer (Machbarkeitsstudie), Beschreibung des Verfahrens
- * siehe fxUpmixer.h.
- *
- * Rechenaufwand (grobe Schaetzung, C-Code ohne Handoptimierung):
- *   pro Sample  : 8 Baender x (2 Biquads + 3 Kovarianz-MACs + 10 MACs
- *                 + 10 Koeffizienten-Rampen) + Rear-Kette + FDN + LFE
- *                 ~ 350..450 Gleitkomma-Operationen
- *   pro Block   : 8 x (atan2f, 4x sin/cos, ~6x sqrtf) fuer die Steuerung
- *   => ca. 15..30 % von 266 MHz bei 48 kHz (5541 Takte/Sample verfuegbar).
- *
- * Speicher (float = 4 Byte):
- *   Rear-Delay 2x576, Dekorrelatoren 2x~1080, FDN 3428 Samples
- *   => ca. 6.8k Worte (~27 kB) Daten, ohne FDN ~14 kB.
- *   Bei knappem internem SRAM koennen die Delay-Arrays per
- *   #pragma section(...) in externes SDRAM gelegt werden.
- */
+    ____                  __   ______ ___
+   / __ \                 \ \ / /___ \__ \
+  | |  | |_ __   ___ _ __  \ V /  __) | ) |
+  | |  | | '_ \ / _ \ '_ \  > <  |__ < / /
+  | |__| | |_) |  __/ | | |/ . \ ___) / /_
+   \____/| .__/ \___|_| |_/_/ \_\____/____|
+         | |
+         |_|
+
+  OpenX32 - The OpenSource Operating System for the Behringer X32 Audio Mixing Console
+  Copyright 2025 OpenMixerProject
+  https://github.com/OpenMixerProject/OpenX32
+
+  This program is free software; you can redistribute it and/or
+  modify it under the terms of the GNU General Public License
+  version 3 as published by the Free Software Foundation.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  This file implements a Stereo-2-5.1-Surround-Upmixer with decorrelation-feature and
+  reverb for the surround-channels. Important parameters can be controlled using UART
+  from OpenMixerControl
+*/
 
 #include "fxUpmixer.h"
 
@@ -30,7 +40,7 @@ static inline float biquadRun(const BiquadCoef& c, BiquadState& s, float x) {
 }
 
 static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
-	float w0 = 2.0f * UPMIX_PI * fc / UPMIX_FS;
+	float w0 = 2.0f * M_PI * fc / dsp.samplerate;
 	float cs = cosf(w0);
 	float alpha = sinf(w0) / (2.0f * q);
 	float a0 = 1.0f + alpha;
@@ -54,13 +64,6 @@ static void biquadReset(BiquadState* s) { s->z1 = 0.0f; s->z2 = 0.0f; }
 // ---------------------------------------------------------------------------
 static inline float clampf(float x, float lo, float hi) {
 	return (x < lo) ? lo : ((x > hi) ? hi : x);
-}
-
-// Sichere Wurzel: Der SHARC berechnet sqrtf intern ueber die reziproke Wurzel
-// (sqrt(x) = x * rsqrt(x)). Fuer x = 0 ergibt das 0 * Inf = NaN!
-// Daher Werte <= 0 (und Rundungsreste) explizit abfangen.
-static inline float safeSqrtf(float x) {
-	return (x > 1.0e-30f) ? sqrtf(x) : 0.0f;
 }
 
 // Schroeder-Allpass, Laenge len, Koeffizient g
@@ -107,24 +110,37 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	_memoryAddress += (AP_R1 * sizeof(float));
 	apBufR2 = (float*)(_memoryAddress);
 	_memoryAddress += (AP_R2 * sizeof(float));
-	#if UPMIX_REVERB_ENABLE
-		fdnBuf0 = (float*)(_memoryAddress);
-		_memoryAddress += (FDN_L0 * sizeof(float));
-		fdnBuf1 = (float*)(_memoryAddress);
-		_memoryAddress += (FDN_L1 * sizeof(float));
-		fdnBuf2 = (float*)(_memoryAddress);
-		_memoryAddress += (FDN_L2 * sizeof(float));
-		fdnBuf3 = (float*)(_memoryAddress);
-		_memoryAddress += (FDN_L3 * sizeof(float));
-	#endif
+	fdnBuf0 = (float*)(_memoryAddress);
+	_memoryAddress += (FDN_L0 * sizeof(float));
+	fdnBuf1 = (float*)(_memoryAddress);
+	_memoryAddress += (FDN_L1 * sizeof(float));
+	fdnBuf2 = (float*)(_memoryAddress);
+	_memoryAddress += (FDN_L2 * sizeof(float));
+	fdnBuf3 = (float*)(_memoryAddress);
+	_memoryAddress += (FDN_L3 * sizeof(float));
 
 	rearDelayL = (float*)(_memoryAddress);
-	_memoryAddress += (REAR_DELAY_LEN * sizeof(float));
+	_memoryAddress += (REAR_DELAY_LEN_MAX * sizeof(float));
 	rearDelayR = (float*)(_memoryAddress);
-	_memoryAddress += (REAR_DELAY_LEN * sizeof(float));
+	_memoryAddress += (REAR_DELAY_LEN_MAX * sizeof(float));
 
 	// set internal parameters
 	_delayLineHead = 0;
+
+	// set default-parameters until new values are received from OMC
+	paramCenterAmount = 0.8f;
+	paramFrontWidth = 1.0f;
+	paramPrimaryGain = 1.0f;
+	paramFrontAmbience = 0.7071f;
+	paramAntiphaseToRear = 0.8f;
+	paramRearAmbience = 0.7071f;
+	paramRearDirect = 0.3f;
+	paramRearDelayLength = ((int)(12.0f * dsp.samplerate / 1000.0f) + 1); // 12ms Reverb
+	paramDecorrelationGain = 0.5f;
+	paramReverbSend = 0.5f;
+	paramReverbRT60 = 0.8f;
+	paramReverbRear = 0.35f;
+	paramReverbFront = 0.1f;
 
 	// Bandaufteilung
 	const float xf[NB - 1] = UPMIX_XOVER_FREQS;
@@ -135,7 +151,7 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	}
 
 	// Analyse
-	covAlpha = expf(-(float)SAMPLES_IN_BUFFER / (UPMIX_FS * UPMIX_ANALYSIS_TAU_MS * 0.001f));
+	covAlpha = expf(-(float)SAMPLES_IN_BUFFER / (dsp.samplerate * UPMIX_ANALYSIS_TAU_MS * 0.001f));
 	for (int b = 0; b < NB; b++) {
 		covLL[b] = covRR[b] = covLR[b] = 0.0f;
 		accLL[b] = accRR[b] = accLR[b] = 0.0f;
@@ -150,11 +166,9 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	// Rear-Kette
 	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
 	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
-	#if UPMIX_REVERB_ENABLE
-		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
-	#endif
+	float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
 
-	for (int i = 0; i < REAR_DELAY_LEN; i++) { rearDelayL[i] = 0.0f; rearDelayR[i] = 0.0f; }
+	for (int i = 0; i < paramRearDelayLength; i++) { rearDelayL[i] = 0.0f; rearDelayR[i] = 0.0f; }
 	rearDelayIdx = 0;
 	biquadDesign(&rearHpCoef, 1, UPMIX_REAR_HP_HZ, 0.7071f);
 	biquadDesign(&rearLpCoef, 0, UPMIX_REAR_LP_HZ, 0.7071f);
@@ -167,16 +181,14 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 		apIdxR[a] = 0;
 	}
 
-#if UPMIX_REVERB_ENABLE
 	for (int n = 0; n < FDN_N; n++) {
 		for (int i = 0; i < fdnLen[n]; i++) fdnBuf[n][i] = 0.0f;
 		fdnIdx[n] = 0;
 		fdnLp[n] = 0.0f;
 		// -60 dB nach RT60 Sekunden
-		fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (UPMIX_FS * UPMIX_REVERB_RT60_S));
+		fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (dsp.samplerate * paramReverbRT60));
 	}
-	fdnDamp = expf(-2.0f * UPMIX_PI * UPMIX_REVERB_DAMP_HZ / UPMIX_FS);
-#endif
+	fdnDamp = expf(-2.0f * M_PI * UPMIX_REVERB_DAMP_HZ / dsp.samplerate);
 
 	// LFE
 	biquadDesign(&lfeCoef, 0, UPMIX_LFE_FREQ_HZ, 0.7071f);
@@ -189,15 +201,42 @@ fxUpmixer::~fxUpmixer() {
 }
 
 void fxUpmixer::rxData(float data[], int len) {
-	// data received from x32ctrl
+	// data received from OMC
+	if (len != 13) return;
+
+	paramCenterAmount = data[0];
+	paramFrontWidth = data[1];
+	paramPrimaryGain = data[2];
+	paramFrontAmbience = data[3];
+	paramAntiphaseToRear = data[4];
+
+	paramRearAmbience = data[5];
+	paramRearDirect = data[6];
+	paramRearDelayLength = ((int)(data[7] * dsp.samplerate / 1000.0f) + 1);
+	paramDecorrelationGain = data[8];
+	paramReverbSend = data[9];
+
+	if (paramReverbRT60 != data[10]) {
+		paramReverbRT60 = data[10];
+
+		// update reverb
+		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
+		for (int n = 0; n < FDN_N; n++) {
+			for (int i = 0; i < fdnLen[n]; i++) fdnBuf[n][i] = 0.0f;
+			fdnIdx[n] = 0;
+			fdnLp[n] = 0.0f;
+			// -60 dB nach RT60 Sekunden
+			fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (dsp.samplerate * paramReverbRT60));
+		}
+	}
+	paramReverbRear = data[11];
+	paramReverbFront = data[12];
 }
 
 void fxUpmixer::process() {
 	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
 	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
-	#if UPMIX_REVERB_ENABLE
-		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
-	#endif
+	float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
 
 	const float invBs = 1.0f / (float)SAMPLES_IN_BUFFER;
 
@@ -262,7 +301,7 @@ void fxUpmixer::process() {
 		float dR = rearDelayR[rearDelayIdx];
 		rearDelayL[rearDelayIdx] = ySL;
 		rearDelayR[rearDelayIdx] = ySR;
-		if (++rearDelayIdx >= REAR_DELAY_LEN) rearDelayIdx = 0;
+		if (++rearDelayIdx >= paramRearDelayLength) rearDelayIdx = 0;
 
 		// Bandbegrenzung
 		dL = biquadRun(rearLpCoef, rearLpStL, biquadRun(rearHpCoef, rearHpStL, dL));
@@ -271,15 +310,14 @@ void fxUpmixer::process() {
 		// Dekorrelation (L und R mit unterschiedlichen Allpaessen)
 		float sL = dL, sR = dR;
 		for (int a = 0; a < AP_NUM; a++) {
-			sL = allpassRun(apBufL[a], apLenL[a], apIdxL[a], UPMIX_DECORR_GAIN, sL);
-			sR = allpassRun(apBufR[a], apLenR[a], apIdxR[a], UPMIX_DECORR_GAIN, sR);
+			sL = allpassRun(apBufL[a], apLenL[a], apIdxL[a], paramDecorrelationGain, sL);
+			sR = allpassRun(apBufR[a], apLenR[a], apIdxR[a], paramDecorrelationGain, sR);
 		}
 
 		// --- Raummodell (FDN, 4x4 Hadamard) ---------------------------------
 		float revSL = 0.0f, revSR = 0.0f, revFL = 0.0f, revFR = 0.0f;
-#if UPMIX_REVERB_ENABLE
 		{
-			float in = (dL + dR) * (0.5f * UPMIX_REVERB_SEND);
+			float in = (dL + dR) * (0.5f * paramReverbSend);
 			float y[FDN_N];
 			for (int n = 0; n < FDN_N; n++) {
 				float v = fdnBuf[n][fdnIdx[n]];
@@ -308,18 +346,17 @@ void fxUpmixer::process() {
 			revFL = 0.5f * (y[0] - y[1] - y[2] + y[3]);
 			revFR = 0.5f * (y[0] + y[1] + y[2] + y[3]);
 		}
-#endif
 
 		// --- LFE -------------------------------------------------------------
 		float lfe = biquadRun(lfeCoef, lfeSt2, biquadRun(lfeCoef, lfeSt1, 0.5f * (xL + xR)));
 
 		// write output-samples to _bufOut[channel][sample]
-		outL[i]   = UPMIX_GAIN_FRONT  * (yL + UPMIX_REVERB_FRONT * revFL);
-		outR[i]   = UPMIX_GAIN_FRONT  * (yR + UPMIX_REVERB_FRONT * revFR);
-		outC[i]   = UPMIX_GAIN_CENTER * yC;
-		outSL[i]  = UPMIX_GAIN_REAR   * (sL + UPMIX_REVERB_REAR * revSL);
-		outSR[i]  = UPMIX_GAIN_REAR   * (sR + UPMIX_REVERB_REAR * revSR);
-		outLFE[i] = UPMIX_LFE_GAIN * lfe;
+		outL[i]   = yL + paramReverbFront * revFL;
+		outR[i]   = yR + paramReverbFront * revFR;
+		outC[i]   = yC;
+		outSL[i]  = sL + paramReverbRear * revSL;
+		outSR[i]  = sR + paramReverbRear * revSR;
+		outLFE[i] = lfe;
 	}
 
 	// 3) Blockende: Rampen exakt auf Ziel setzen, Kovarianz glaetten
@@ -358,7 +395,7 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	}
 
 	float h = 0.5f * (P - Q);
-	float disc = safeSqrtf(h * h + C * C);
+	float disc = sqrtf(h * h + C * C);
 	float l1 = 0.5f * tr + disc;
 	float l2 = 0.5f * tr - disc;
 	if (l2 < 0.0f) l2 = 0.0f;
@@ -371,44 +408,44 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	float sn = sinf(th);                          // < 0: gegenphasig
 
 	// --- Direktschall ------------------------------------------------------
-	float sqk = safeSqrtf(k) * UPMIX_PRIMARY_GAIN;
+	float sqk = sqrtf(k) * paramPrimaryGain;
 	float vL = sqk * cs;
 	float vR = sqk * sn;
 
 	// Richtung 0 (links) .. 1 (rechts)
 	float absTh = fabsf(th);
-	float p = absTh / UPMIX_HALF_PI;
-	p = clampf(0.5f + (p - 0.5f) * UPMIX_FRONT_WIDTH, 0.0f, 1.0f);
+	float p = absTh / M_HALF_PI;
+	p = clampf(0.5f + (p - 0.5f) * paramFrontWidth, 0.0f, 1.0f);
 
 	// klassisches 2-Kanal-Panning
-	float g2L = cosf(p * UPMIX_HALF_PI);
-	float g2R = sinf(p * UPMIX_HALF_PI);
+	float g2L = cosf(p * M_HALF_PI);
+	float g2R = sinf(p * M_HALF_PI);
 	// 3-Kanal-Panning L-C-R
 	float g3L, g3C, g3R;
 	if (p <= 0.5f) {
-		float a = p * 2.0f * UPMIX_HALF_PI;
+		float a = p * 2.0f * M_HALF_PI;
 		g3L = cosf(a); g3C = sinf(a); g3R = 0.0f;
 	} else {
-		float a = (p - 0.5f) * 2.0f * UPMIX_HALF_PI;
+		float a = (p - 0.5f) * 2.0f * M_HALF_PI;
 		g3L = 0.0f; g3C = cosf(a); g3R = sinf(a);
 	}
 	// gegenphasige Anteile (sn < 0) nicht in den Center legen: dort wuerde
 	// die Mono-Summe ausloeschen. Center-Anteil daher mit sin^2(2th) ausblenden.
 	float s2 = 2.0f * sn * cs;                // sin(2th)
 	float anti = (sn < 0.0f) ? s2 * s2 : 0.0f;
-	const float m = UPMIX_CENTER_AMOUNT * (1.0f - anti);
+	const float m = paramCenterAmount * (1.0f - anti);
 	float gL = (1.0f - m) * g2L + m * g3L;
 	float gC = m * g3C;
 	float gR = (1.0f - m) * g2R + m * g3R;
-	float norm = 1.0f / safeSqrtf(gL * gL + gC * gC + gR * gR + UPMIX_EPS);
+	float norm = 1.0f / sqrtf(gL * gL + gC * gC + gR * gR + UPMIX_EPS);
 	gL *= norm; gC *= norm; gR *= norm;
 	if (sn < 0.0f) gR = -gR;                  // Polaritaet im Front-Bus erhalten
 
 	// gegenphasiger Anteil -> hinten (maximal bei th = -45 Grad)
-	float r = UPMIX_ANTIPHASE_TO_REAR * anti;
-	if (r < UPMIX_REAR_DIRECT * UPMIX_REAR_DIRECT) r = UPMIX_REAR_DIRECT * UPMIX_REAR_DIRECT;
-	float fF = safeSqrtf(1.0f - r);
-	float fR = safeSqrtf(r);
+	float r = paramAntiphaseToRear * anti;
+	if (r < paramRearDirect * paramRearDirect) r = paramRearDirect * paramRearDirect;
+	float fF = sqrtf(1.0f - r);
+	float fR = sqrtf(r);
 	float gSL = cs;                           // cos(|th|)
 	float gSR = fabsf(sn);                    // sin(|th|)
 
@@ -423,13 +460,13 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	float eR = quadForm(aRL, aRR, P, Q, C);
 	if (eL < 0.0f) eL = 0.0f;                 // Rundungsfehler abfangen
 	if (eR < 0.0f) eR = 0.0f;
-	float gnL = clampf(safeSqrtf(Pn / (eL + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
-	float gnR = clampf(safeSqrtf(Pn / (eR + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
+	float gnL = clampf(sqrtf(Pn / (eL + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
+	float gnR = clampf(sqrtf(Pn / (eR + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
 	aLL *= gnL; aLR *= gnL;
 	aRL *= gnR; aRR *= gnR;
 
-	const float fa = UPMIX_FRONT_AMBIENCE;
-	const float ra = UPMIX_REAR_AMBIENCE;
+	const float fa = paramFrontAmbience;
+	const float ra = paramRearAmbience;
 
 	// Bus L
 	t[0] = fF * gL * vL + fa * aLL;

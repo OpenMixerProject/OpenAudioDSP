@@ -4,17 +4,23 @@
 #define FX_USE_REVERB				1	// this effect takes a lot of ressources
 #define FX_USE_DYNAMICEQ			1
 #define FX_USE_DEFEEDBACK			1
-#define FX_USE_MULTIBANDCOMPRESSOR	0	// this effect takes a lot of ressources
+#define FX_USE_MULTIBANDCOMPRESSOR	1	// this effect takes a lot of ressources
 #define FX_USE_OVERDRIVE			1
 #define FX_USE_GUITARAMP			1
-#define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
-#define FX_USE_UPMIXER				1	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
+#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
 
 // special functions
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
 #define USE_RTA						0	// this takes quite lot of program-memory at the moment
 
+// Decorrelation-Upmixer is very demanding, so we have to sacrify the MultibandCompressor and the Overdrive
+#if FX_USE_UPMIXER == 1
+	#define FX_USE_MULTIBANDCOMPRESSOR 	0
+	#define FX_USE_OVERDRIVE 			0
+#endif
 
+// there can only be one
 #if (FX_USE_MATRIXUPMIXER == 1) && (FX_USE_UPMIXER == 1)
 #error "Only one Upmixer-Effect can be enabled at the same time"
 #endif
@@ -77,6 +83,7 @@
 #define BUFFER_SIZE				(SAMPLES_IN_BUFFER * CHANNELS_PER_TDM)
 #define BUFFER_SIZE_I2S			(SAMPLES_IN_BUFFER * 2)
 #define M_PI					3.1415926535897932384626433832795f
+#define M_HALF_PI           	1.57079632679490f
 #define INT32_TO_FLOAT_NORM		(1.0f / 2147483647.0f)
 #define SRUDEBUG  					// Check SRU Routings for errors. Can be removed on final design
 #define PCI						(1 << 19)	//0x00080000
