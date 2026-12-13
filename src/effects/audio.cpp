@@ -52,6 +52,7 @@
 	#include "fxMultibandCompressor.h"
 	#include "fxDynamicEQ.h"
 	#include "fxDeFeedback.h"
+	#include "fxDeFeedbackLight.h"
 	#include "fxMatrixUpmixer.h"
 	#include "fxGuitarAmp.h"
 	#include "fxUpmixer.h"

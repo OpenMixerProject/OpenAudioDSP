@@ -1,20 +1,38 @@
 #ifndef DEFINES_H_
 #define DEFINES_H_
 
-#define FX_USE_REVERB				1	// this effect takes a lot of ressources
+// this is the "general-purpose"-configuration with most of the effect-plugins
+#define FX_USE_REVERB				1
 #define FX_USE_DYNAMICEQ			1
-#define FX_USE_DEFEEDBACK			1
-#define FX_USE_MULTIBANDCOMPRESSOR	1	// this effect takes a lot of ressources
+#define FX_USE_DEFEEDBACK_LIGHT		1	// neural-network-based DeFeedback-Plugin using simple gate-approach
+#define FX_USE_MULTIBANDCOMPRESSOR	1
 #define FX_USE_OVERDRIVE			1
 #define FX_USE_GUITARAMP			1
 #define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
+
+// the following plugins are very demanding, so several of the above effects will be disabled when using one of them
 #define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#define FX_USE_DEFEEDBACK			0	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
 
-// special functions
+// special functions are for testing-purposes and will be removed in a future release
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
-#define USE_RTA						0	// this takes quite lot of program-memory at the moment
+#define USE_RTA						0
 
-// Decorrelation-Upmixer is very demanding, so we have to sacrify the MultibandCompressor and the Overdrive
+
+// Enhanced DeFeeback-Plugin is very demanding, so we have to sacrify some other plugins
+#if FX_USE_DEFEEDBACK == 1
+	#undef FX_USE_DEFEEDBACK_LIGHT
+	#undef FX_USE_MULTIBANDCOMPRESSOR
+	#undef FX_USE_OVERDRIVE
+	#undef FX_USE_MATRIXUPMIXER
+
+	#define FX_USE_DEFEEDBACK_LIGHT		0
+	#define FX_USE_MULTIBANDCOMPRESSOR	0
+	#define FX_USE_OVERDRIVE			0
+	#define FX_USE_MATRIXUPMIXER		0
+#endif
+
+// Decorrelation-Upmixer is very demanding, so we have to sacrify some other plugins
 // and we will make sure, that MatrixUpmixer is disabled
 #if FX_USE_UPMIXER == 1
 	#undef FX_USE_MATRIXUPMIXER

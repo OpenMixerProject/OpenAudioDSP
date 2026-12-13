@@ -30,7 +30,7 @@ class fx {
 	protected:
 		bool _startup;
 		int _fxSlot;
-		bool _channelMode;
+		int _channelMode;
 		int _memoryAddress;
 		float _sampleRate;
 		//void clearMemory();
