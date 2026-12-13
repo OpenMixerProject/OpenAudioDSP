@@ -90,16 +90,33 @@ typedef struct { float z1, z2; } BiquadState;
 #define AP_R1 337
 #define AP_R2 523
 
-// FDN-Laengen (teilerfremd, ~12..23 ms)
+// FDN-Laengen (Primzahlen, ~30..58 ms bei 48 kHz)
+// laengere Leitungen = hoehere Modendichte = weniger "blechern"
 #define FDN_N                   	4
-#define FDN_L0 601
-#define FDN_L1 773
-#define FDN_L2 937
-#define FDN_L3 1117
+#define FDN_L0 1433
+#define FDN_L1 1867
+#define FDN_L2 2287
+#define FDN_L3 2801
+
+// Diffusor des Raummodells
+#define UPMIX_CLEAR_PER_BLOCK       1024
+#define UPMIX_DIFF_IN_G             0.70f       // Eingangs-Diffusion (0.5..0.75, 0 = aus)
+#define UPMIX_DIFF_LOOP_G           0.50f       // Diffusion in der Rueckkopplung (0.3..0.6, 0 = aus)
+#define DIFF_IN_N                   4
+#define DIFF_IN_L0 139
+#define DIFF_IN_L1 107
+#define DIFF_IN_L2 379
+#define DIFF_IN_L3 277
+#define DIFF_LOOP_L0 233
+#define DIFF_LOOP_L1 307
+#define DIFF_LOOP_L2 389
+#define DIFF_LOOP_L3 449
 
 const int apLenL[AP_NUM] = { AP_L0, AP_L1, AP_L2 };
 const int apLenR[AP_NUM] = { AP_R0, AP_R1, AP_R2 };
 const int fdnLen[FDN_N] = { FDN_L0, FDN_L1, FDN_L2, FDN_L3 };
+const int diffInLen[DIFF_IN_N] = { DIFF_IN_L0, DIFF_IN_L1, DIFF_IN_L2, DIFF_IN_L3 };
+const int diffLoopLen[FDN_N] = { DIFF_LOOP_L0, DIFF_LOOP_L1, DIFF_LOOP_L2, DIFF_LOOP_L3 };
 
 class fxUpmixer : public fx {
     public:
@@ -128,8 +145,17 @@ class fxUpmixer : public fx {
 		float* rearDelayL;
 		float* rearDelayR;
 
-		int _delayLineHead;
+		// Diffusor-Puffer (SDRAM)
+		float* diffInBuf[DIFF_IN_N];
+		float* diffLoopBuf[FDN_N];
+		int diffInIdx[DIFF_IN_N];
+		int diffLoopIdx[FDN_N];
 
+		float* _extMem;
+		int _extMemSize;
+		int _extMemClearPos;
+
+		int _delayLineHead;
 
 		// ---------------------------------------------------------------------------
 		// Zustaende
