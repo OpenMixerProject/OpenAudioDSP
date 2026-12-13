@@ -30,10 +30,14 @@
 
 // if one of the surround-upmixing-effects is used, the regular FX-Rack
 // is not available.
-#if FX_USE_UPMIXER == 1
+#if USE_SPECIAL_UPMIXER == 1
 	// this surround-upmixer-effect takes quite a lot ressources so it
 	// is not implemented as an effect-class-member of the FX-Rack at the moment
-	#include "fxUpmixer.h"
+	#include "fxSpecialUpmixer1.h"
+#elif USE_SPECIAL_UPMIXER == 2
+	// this surround-upmixer-effect takes quite a lot ressources so it
+	// is not implemented as an effect-class-member of the FX-Rack at the moment
+	#include "fxSpecialUpmixer2.h"
 #else
 	#if USE_RTA == 1
 		#include "rta.h"
@@ -50,6 +54,7 @@
 	#include "fxDeFeedback.h"
 	#include "fxMatrixUpmixer.h"
 	#include "fxGuitarAmp.h"
+	#include "fxUpmixer.h"
 #endif
 
 /*
@@ -83,7 +88,7 @@ float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER]; // audioBuffer[TAPPOINT][C
 float time = 0;
 
 // definitions for effect-rack
-#if (FX_USE_UPMIXER == 0)
+#if (USE_SPECIAL_UPMIXER == 0)
 	fx* fxSlots[8] = {0};
 #endif
 
@@ -93,7 +98,7 @@ void audioInit(void) {
 	//fxDelayLine[0][0][0] = 0.0f; // dummy write to memory-area to prevent removing by compiler/linker
 
 	// initialize effects-rack
-	#if (FX_USE_UPMIXER == 1)
+	#if (USE_SPECIAL_UPMIXER > 0)
 		// initialize surround upmixing using a stereo-decompositing upmixer
 		float* fxInBuf[2];
 		float* fxOutBuf[6];
@@ -111,19 +116,6 @@ void audioInit(void) {
 		fxUpmixerInit(fxInBuf, fxOutBuf);
 	#else
 		// regular stereo-effects
-
-	    /*
-			==============================================
-			Effect		| DSP-Load [%]	| Program-Memory |
-			------------|---------------|-----------------
-			Reverb		| 18 %			|				 |
-			Chorus		| 5 %			|				 |
-			TransShapr	| 2.5 %			|				 |
-			Delay		| 1.5 %			|				 |
-			Overdrive	| 2 %			|				 |
-			MltBndComp	| 6 %			|				 |
-			==============================================
-		*/
 
 	    //audioFxChangeSlot(0, 0, 2); // install reverb on slot 0
 		//audioFxChangeSlot(1, 1, 2); // install chorus on slot 1
@@ -146,7 +138,7 @@ void audioInit(void) {
 }
 
 void audioFxData(int fxSlot, float* data, int len) {
-	#if (FX_USE_UPMIXER == 0)
+	#if (USE_SPECIAL_UPMIXER == 0)
 		// passthrough data to desired fx-slot
 		if (fxSlots[fxSlot] != NULL) {
 			fxSlots[fxSlot]->rxData(data, len);
@@ -155,9 +147,9 @@ void audioFxData(int fxSlot, float* data, int len) {
 }
 
 void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
-	#if (FX_USE_UPMIXER == 0)
+	#if (USE_SPECIAL_UPMIXER == 0)
 		float* fxInBuf[2];
-		float* fxOutBuf[6]; // normal FX uses only 2 channel, but the two Upmixer use 6
+		float* fxOutBuf[6]; // normal FX uses only 2 channel, but the Surround-Upmixer uses 6
 
 		if (channelMode < 1) return;
 		if (channelMode > 2) return;
@@ -181,11 +173,11 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 				}
 			}
 		}
-		if (newFxId == FX_MATRIXUPMIXER) {
-			// check if we are already using a matrix-upmixer. If yes, return without installing effect
+		if (newFxId == FX_UPMIXER) {
+			// check if we are already using a surround-upmixer. If yes, return without installing effect
 			for (int i = 0; i < 8; i++) {
-				if ((fxSlots[i] != NULL) && (fxSlots[i]->getType() == FX_MATRIXUPMIXER)) {
-					// at the moment only one installed matrix-upmixer is allowed
+				if ((fxSlots[i] != NULL) && (fxSlots[i]->getType() == FX_UPMIXER)) {
+					// at the moment only one installed surround-upmixer is allowed
 					return;
 				}
 			}
@@ -235,7 +227,7 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 					fxSlots[fxSlot] = new fxDeFeedback(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
 				break;
-			case FX_MATRIXUPMIXER:
+			case FX_UPMIXER:
 				#if FX_USE_MATRIXUPMIXER == 1
 					// surround upmixing using a simple matrix-upmixer
 
@@ -245,6 +237,16 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
 					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
 					fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+				#endif
+				#if FX_USE_UPMIXER == 1
+					// surround upmixing using a simple matrix-upmixer
+
+					// route
+					fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
+					fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
+					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
+					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
+					fxSlots[fxSlot] = new fxUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
 				#endif
 				break;
 			case FX_GUITARAMP:
@@ -325,7 +327,7 @@ void audioProcessData(void) {
 	//
 	// process all effects (if fx-slot is occupied)
 
-	#if FX_USE_UPMIXER == 1
+	#if USE_SPECIAL_UPMIXER > 0
 		// perform stereo-decompositing and 5.1 upmixing
 		fxUpmixerProcess();
 	#else

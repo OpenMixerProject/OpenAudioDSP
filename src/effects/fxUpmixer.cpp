@@ -1,124 +1,90 @@
 /*
-    ____                  __   ______ ___
-   / __ \                 \ \ / /___ \__ \
-  | |  | |_ __   ___ _ __  \ V /  __) | ) |
-  | |  | | '_ \ / _ \ '_ \  > <  |__ < / /
-  | |__| | |_) |  __/ | | |/ . \ ___) / /_
-   \____/| .__/ \___|_| |_/_/ \_\____/____|
-         | |
-         |_|
-
-  OpenX32 - The OpenSource Operating System for the Behringer X32 Audio Mixing Console
-  Copyright 2025 OpenMixerProject
-  https://github.com/OpenMixerProject/OpenX32
-
-  This program is free software; you can redistribute it and/or
-  modify it under the terms of the GNU General Public License
-  version 3 as published by the Free Software Foundation.
-
-  This program is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-  GNU General Public License for more details.
-
-  This file implements a frequency-domain-based Stereo-to-5.1-Upmixer
-
-  First the stereo-signal is transformed into the frequency-domain using an FFT with
-  a shorter window-length. Within the frequency-domain the coherence-factor phi
-  and a pan-factor is calculated based on the stereo-signal. Based on these two
-  values, decorrelation-masks for all channels (left, right, center, back-left, back-right) are
-  calculated, while the surround-channels are damped in the higher-frequencies above 8kHz.
-
-  Afterwards all 5 channels are brought back to the time-domain using IFFT.
-
-  The back-channels are fed through a delay-line to slightly increase the room.
-
-  The LFE-channel is calculated based on the center-channel together with a lowpass
-  filter at 125Hz. All settings can be changed in the header file or down below in
-  the header of this file.
-
-  This upmixing-algorithm is based on the work of Sebastian Kraft. He published the general idea
-  in his PhD with the title "Stereo Signal Decomposition and Upmixing to Surround and 3D Audio" which can
-  be found here: https://openhsu.ub.hsu-hh.de/server/api/core/bitstreams/d2391f49-8092-4bb3-a1ad-85b558655dd7/content
-  Thank you!
+ * Stereo -> 5.1 Upmixer (Machbarkeitsstudie), Beschreibung des Verfahrens
+ * siehe fxUpmixer.h.
+ *
+ * Rechenaufwand (grobe Schaetzung, C-Code ohne Handoptimierung):
+ *   pro Sample  : 8 Baender x (2 Biquads + 3 Kovarianz-MACs + 10 MACs
+ *                 + 10 Koeffizienten-Rampen) + Rear-Kette + FDN + LFE
+ *                 ~ 350..450 Gleitkomma-Operationen
+ *   pro Block   : 8 x (atan2f, 4x sin/cos, ~6x sqrtf) fuer die Steuerung
+ *   => ca. 15..30 % von 266 MHz bei 48 kHz (5541 Takte/Sample verfuegbar).
+ *
+ * Speicher (float = 4 Byte):
+ *   Rear-Delay 2x576, Dekorrelatoren 2x~1080, FDN 3428 Samples
+ *   => ca. 6.8k Worte (~27 kB) Daten, ohne FDN ~14 kB.
+ *   Bei knappem internem SRAM koennen die Delay-Arrays per
+ *   #pragma section(...) in externes SDRAM gelegt werden.
  */
 
 #include "fxUpmixer.h"
 
 #if FX_USE_UPMIXER == 1
 
-//inline float fast_inv_sqrt(float x) {
-//    float y = rsqrtf(x); // hardware-estimation
-//    return y * (1.5f - 0.5f * x * y * y); // one Newton-Raphson-Step for more precision
-//}
+#pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
-float* __restrict _bufIn[2];
-float* __restrict _bufOut[6];
+static inline float biquadRun(const BiquadCoef& c, BiquadState& s, float x) {
+	float y = c.b0 * x + s.z1;
+	s.z1 = c.b1 * x - c.a1 * y + s.z2;
+	s.z2 = c.b2 * x - c.a2 * y;
+	return y;
+}
 
-float pm upmixHannWindow[FX_UPMIX_WINDOW_LEN];
-float lowPassSubState = 0;
-float lowPassSubCoeff = 0.01609904178227480397989f; // 125Hz = 785.398163397448 / 48785.398163397448 <- alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c) = (2 * pi * 125Hz) / (48000Hz + 2 * pi * 125Hz)
-//float lowPassSurroundState[2];
-//float lowPassSurroundCoeff = 0.4781604560104657892f; // 7kHz = 43982,297150257105338477007365913 / 91982,297150257105338477007365913 <- alpha = (2 * pi * f_c) / (f_s + 2 * pi * f_c) = (2 * pi * 7000Hz) / (48000Hz + 2 * pi * 7000Hz)
-// constants for soft low-pass in frequency domain
-const float surroundCutoff = 7000.0f; // soft damping for surround channels starting at 7kHz
-const float bin_to_hz = 48000.0f / (float)FX_UPMIX_WINDOW_LEN;
+static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
+	float w0 = 2.0f * UPMIX_PI * fc / UPMIX_FS;
+	float cs = cosf(w0);
+	float alpha = sinf(w0) / (2.0f * q);
+	float a0 = 1.0f + alpha;
+	float b0, b1, b2;
+	if (highpass) {
+		b0 = (1.0f + cs) * 0.5f; b1 = -(1.0f + cs); b2 = b0;
+	} else {
+		b0 = (1.0f - cs) * 0.5f; b1 = 1.0f - cs;    b2 = b0;
+	}
+	c->b0 = b0 / a0;
+	c->b1 = b1 / a0;
+	c->b2 = b2 / a0;
+	c->a1 = (-2.0f * cs) / a0;
+	c->a2 = (1.0f - alpha) / a0;
+}
 
-// buffers for input and output
-float pm upmixInputBuffer[2][FX_UPMIX_WINDOW_LEN]; // we need ringbuffer for the full window-size
-float pm upmixOutputBuffer[5][FX_UPMIX_WINDOW_LEN]; // left, right, center, back-left, back-right
+static void biquadReset(BiquadState* s) { s->z1 = 0.0f; s->z2 = 0.0f; }
 
-// variables for the FFT and calculation (distribute real/imag-part over data- and program-memory for higher data-throughput)
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float dm upmixFftInputBufferLR_real[2][FX_UPMIX_WINDOW_LEN]; // imag/real for two channels
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float pm upmixFftInputBufferLR_imag[2][FX_UPMIX_WINDOW_LEN]; // imag/real for two channels
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float dm upmixFftOutputBufferLR_real[2][FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float pm upmixFftOutputBufferLR_imag[2][FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (FX_UPMIX_WINDOW_LEN)
-float dm upmixFftOutputBufferC_real[FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (FX_UPMIX_WINDOW_LEN)
-float pm upmixFftOutputBufferC_imag[FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float dm upmixFftOutputBufferBackLR_real[2][FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (2 * FX_UPMIX_WINDOW_LEN)
-float pm upmixFftOutputBufferBackLR_imag[2][FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (FX_UPMIX_WINDOW_LEN_HALF)
-float dm twidtab_real[FX_UPMIX_WINDOW_LEN_HALF];
-#pragma align (FX_UPMIX_WINDOW_LEN_HALF)
-float pm twidtab_imag[FX_UPMIX_WINDOW_LEN_HALF];
-#pragma align (FX_UPMIX_WINDOW_LEN)
-float dm upmixFftTempBuffer_real[FX_UPMIX_WINDOW_LEN]; // imag/real
-#pragma align (FX_UPMIX_WINDOW_LEN)
-float pm upmixFftTempBuffer_imag[FX_UPMIX_WINDOW_LEN]; // imag/real
+// ---------------------------------------------------------------------------
+// Hilfsfunktionen
+// ---------------------------------------------------------------------------
+static inline float clampf(float x, float lo, float hi) {
+	return (x < lo) ? lo : ((x > hi) ? hi : x);
+}
 
-float pm maskCenter[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskLeft[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskRight[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskAmbient[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskCenter_z[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskLeft_z[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskRight_z[FX_UPMIX_WINDOW_LEN_HALF];
-float pm maskAmbient_z[FX_UPMIX_WINDOW_LEN_HALF];
+// Sichere Wurzel: Der SHARC berechnet sqrtf intern ueber die reziproke Wurzel
+// (sqrt(x) = x * rsqrt(x)). Fuer x = 0 ergibt das 0 * Inf = NaN!
+// Daher Werte <= 0 (und Rundungsreste) explizit abfangen.
+static inline float safeSqrtf(float x) {
+	return (x > 1.0e-30f) ? sqrtf(x) : 0.0f;
+}
 
-/*
-	// accessing external RAM
-	typedef float fft_block_t[2][FX_UPMIX_WINDOW_LEN];
-	fft_block_t* upmixFftBuffer = (fft_block_t*)EXTERNAL_RAM_START;
-*/
+// Schroeder-Allpass, Laenge len, Koeffizient g
+static inline float allpassRun(float* buf, int len, int& idx, float g, float x) {
+	float wd = buf[idx];
+	float w = x + g * wd;
+	float y = wd - g * w;
+	buf[idx] = w;
+	if (++idx >= len) idx = 0;
+	return y;
+}
 
-int upmixInputBufferHead = 0; // start writing at index 0
-int upmixInputBufferTail = FX_UPMIX_RX_SAMPLE_COUNT; // start reading at index 1
-int upmixInputSampleCounter = 0; // starts always at 0
-int upmixOutputSampleCounter = 0; // starts always at 0
+// Leistung von w0*L + w1*R bei Kovarianz (P, Q, C)
+static inline float quadForm(float w0, float w1, float P, float Q, float C) {
+	return w0 * w0 * P + 2.0f * w0 * w1 * C + w1 * w1 * Q;
+}
 
-int delayLineHead = 0;
-float pm delayLineBackLeft[FX_UPMIXER_BUFFER_SIZE];
-float pm delayLineBackRight[FX_UPMIXER_BUFFER_SIZE];
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
+	// constructor
+	// code of constructor of baseclass is called first. So add here only effect-specific things
 
-void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 	// get the pointers to the sample-buffers
 	_bufIn[0] = bufIn[0]; // input left
 	_bufIn[1] = bufIn[1]; // input right
@@ -129,464 +95,357 @@ void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 	_bufOut[4] = bufOut[4]; // back-right
 	_bufOut[5] = bufOut[5]; // LFE
 
-	gen_hanning(&upmixHannWindow[0], 1, FX_UPMIX_WINDOW_LEN); // pointer to array, a (Window-spacing), N (Window-Length)
-	twidfftf(&twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
+	apBufL0 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_L0 * sizeof(float));
+	apBufL1 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_L1 * sizeof(float));
+	apBufL2 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_L2 * sizeof(float));
+	apBufR0 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_R0 * sizeof(float));
+	apBufR1 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_R1 * sizeof(float));
+	apBufR2 = (float*)(_memoryAddress);
+	_memoryAddress += (AP_R2 * sizeof(float));
+	#if UPMIX_REVERB_ENABLE
+		fdnBuf0 = (float*)(_memoryAddress);
+		_memoryAddress += (FDN_L0 * sizeof(float));
+		fdnBuf1 = (float*)(_memoryAddress);
+		_memoryAddress += (FDN_L1 * sizeof(float));
+		fdnBuf2 = (float*)(_memoryAddress);
+		_memoryAddress += (FDN_L2 * sizeof(float));
+		fdnBuf3 = (float*)(_memoryAddress);
+		_memoryAddress += (FDN_L3 * sizeof(float));
+	#endif
 
-	for (int i = 0; i < FX_UPMIXER_BUFFER_SIZE; i++) {
-		delayLineBackLeft[i] = 0.0f;
-		delayLineBackRight[i] = 0.0f;
+	rearDelayL = (float*)(_memoryAddress);
+	_memoryAddress += (REAR_DELAY_LEN * sizeof(float));
+	rearDelayR = (float*)(_memoryAddress);
+	_memoryAddress += (REAR_DELAY_LEN * sizeof(float));
+
+	// set internal parameters
+	_delayLineHead = 0;
+
+	// Bandaufteilung
+	const float xf[NB - 1] = UPMIX_XOVER_FREQS;
+	for (int b = 0; b < NB - 1; b++) {
+		biquadDesign(&xoverCoef[b], 0, xf[b], 0.7071f);
+		biquadReset(&xoverStL[b]);
+		biquadReset(&xoverStR[b]);
+	}
+
+	// Analyse
+	covAlpha = expf(-(float)SAMPLES_IN_BUFFER / (UPMIX_FS * UPMIX_ANALYSIS_TAU_MS * 0.001f));
+	for (int b = 0; b < NB; b++) {
+		covLL[b] = covRR[b] = covLR[b] = 0.0f;
+		accLL[b] = accRR[b] = accLR[b] = 0.0f;
+		for (int k = 0; k < NCOEF; k++) {
+			coefCur[b][k] = coefTgt[b][k] = coefStep[b][k] = 0.0f;
+		}
+		// Startzustand: L->L, R->R
+		coefCur[b][0] = 1.0f;
+		coefCur[b][3] = 1.0f;
+	}
+
+	// Rear-Kette
+	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
+	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
+	#if UPMIX_REVERB_ENABLE
+		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
+	#endif
+
+	for (int i = 0; i < REAR_DELAY_LEN; i++) { rearDelayL[i] = 0.0f; rearDelayR[i] = 0.0f; }
+	rearDelayIdx = 0;
+	biquadDesign(&rearHpCoef, 1, UPMIX_REAR_HP_HZ, 0.7071f);
+	biquadDesign(&rearLpCoef, 0, UPMIX_REAR_LP_HZ, 0.7071f);
+	biquadReset(&rearHpStL); biquadReset(&rearHpStR);
+	biquadReset(&rearLpStL); biquadReset(&rearLpStR);
+	for (int a = 0; a < AP_NUM; a++) {
+		for (int i = 0; i < apLenL[a]; i++) apBufL[a][i] = 0.0f;
+		for (int i = 0; i < apLenR[a]; i++) apBufR[a][i] = 0.0f;
+		apIdxL[a] = 0;
+		apIdxR[a] = 0;
+	}
+
+#if UPMIX_REVERB_ENABLE
+	for (int n = 0; n < FDN_N; n++) {
+		for (int i = 0; i < fdnLen[n]; i++) fdnBuf[n][i] = 0.0f;
+		fdnIdx[n] = 0;
+		fdnLp[n] = 0.0f;
+		// -60 dB nach RT60 Sekunden
+		fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (UPMIX_FS * UPMIX_REVERB_RT60_S));
+	}
+	fdnDamp = expf(-2.0f * UPMIX_PI * UPMIX_REVERB_DAMP_HZ / UPMIX_FS);
+#endif
+
+	// LFE
+	biquadDesign(&lfeCoef, 0, UPMIX_LFE_FREQ_HZ, 0.7071f);
+	biquadReset(&lfeSt1);
+	biquadReset(&lfeSt2);
+}
+
+fxUpmixer::~fxUpmixer() {
+    // destructor
+}
+
+void fxUpmixer::rxData(float data[], int len) {
+	// data received from x32ctrl
+}
+
+void fxUpmixer::process() {
+	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
+	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
+	#if UPMIX_REVERB_ENABLE
+		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
+	#endif
+
+	const float invBs = 1.0f / (float)SAMPLES_IN_BUFFER;
+
+	// read input-samples from _bufIn[ch][sample]
+	float* __restrict inL  = _bufIn[0];
+	float* __restrict inR  = _bufIn[1];
+	float* __restrict outL = _bufOut[0];
+	float* __restrict outR = _bufOut[1];
+	float* __restrict outC = _bufOut[2];
+	float* __restrict outSL = _bufOut[3];
+	float* __restrict outSR = _bufOut[4];
+	float* __restrict outLFE = _bufOut[5];
+
+	// 1) Steuerung: Ziel-Koeffizienten aus der Analyse der bisherigen Bloecke
+	for (int b = 0; b < NB; b++) {
+		computeTargets(coefTgt[b], covLL[b], covRR[b], covLR[b], coefCur[b]);
+		for (int k = 0; k < NCOEF; k++) {
+			coefStep[b][k] = (coefTgt[b][k] - coefCur[b][k]) * invBs;
+		}
+		accLL[b] = accRR[b] = accLR[b] = 0.0f;
+	}
+
+	// 2) Sampleverarbeitung
+	for (int i = 0; i < SAMPLES_IN_BUFFER; i++) {
+		float xL = inL[i];
+		float xR = inR[i];
+
+		float rL = xL, rR = xR;          // Restsignal der Bandaufteilung
+		float bL, bR;
+		float yL = 0.0f, yR = 0.0f, yC = 0.0f, ySL = 0.0f, ySR = 0.0f;
+
+		for (int b = 0; b < NB; b++) {
+			if (b < NB - 1) {
+				bL = biquadRun(xoverCoef[b], xoverStL[b], rL);
+				bR = biquadRun(xoverCoef[b], xoverStR[b], rR);
+				rL -= bL;
+				rR -= bR;
+			} else {
+				bL = rL;
+				bR = rR;
+			}
+
+			// Analyse
+			accLL[b] += bL * bL;
+			accRR[b] += bR * bR;
+			accLR[b] += bL * bR;
+
+			// Rendering
+			float* c = coefCur[b];
+			const float* d = coefStep[b];
+			yL  += c[0] * bL + c[1] * bR;
+			yR  += c[2] * bL + c[3] * bR;
+			yC  += c[4] * bL + c[5] * bR;
+			ySL += c[6] * bL + c[7] * bR;
+			ySR += c[8] * bL + c[9] * bR;
+			for (int k = 0; k < NCOEF; k++) c[k] += d[k];
+		}
+
+		// --- Rear-Kette ----------------------------------------------------
+		// Verzoegerung
+		float dL = rearDelayL[rearDelayIdx];
+		float dR = rearDelayR[rearDelayIdx];
+		rearDelayL[rearDelayIdx] = ySL;
+		rearDelayR[rearDelayIdx] = ySR;
+		if (++rearDelayIdx >= REAR_DELAY_LEN) rearDelayIdx = 0;
+
+		// Bandbegrenzung
+		dL = biquadRun(rearLpCoef, rearLpStL, biquadRun(rearHpCoef, rearHpStL, dL));
+		dR = biquadRun(rearLpCoef, rearLpStR, biquadRun(rearHpCoef, rearHpStR, dR));
+
+		// Dekorrelation (L und R mit unterschiedlichen Allpaessen)
+		float sL = dL, sR = dR;
+		for (int a = 0; a < AP_NUM; a++) {
+			sL = allpassRun(apBufL[a], apLenL[a], apIdxL[a], UPMIX_DECORR_GAIN, sL);
+			sR = allpassRun(apBufR[a], apLenR[a], apIdxR[a], UPMIX_DECORR_GAIN, sR);
+		}
+
+		// --- Raummodell (FDN, 4x4 Hadamard) ---------------------------------
+		float revSL = 0.0f, revSR = 0.0f, revFL = 0.0f, revFR = 0.0f;
+#if UPMIX_REVERB_ENABLE
+		{
+			float in = (dL + dR) * (0.5f * UPMIX_REVERB_SEND);
+			float y[FDN_N];
+			for (int n = 0; n < FDN_N; n++) {
+				float v = fdnBuf[n][fdnIdx[n]];
+				y[n] = v;
+				// Hochfrequenzdaempfung (Einpol-Tiefpass) und Abklinggewicht
+				fdnLp[n] = v + fdnDamp * (fdnLp[n] - v);
+			}
+			float a0 = fdnGain[0] * fdnLp[0];
+			float a1 = fdnGain[1] * fdnLp[1];
+			float a2 = fdnGain[2] * fdnLp[2];
+			float a3 = fdnGain[3] * fdnLp[3];
+			float h0 = 0.5f * (a0 + a1 + a2 + a3);
+			float h1 = 0.5f * (a0 - a1 + a2 - a3);
+			float h2 = 0.5f * (a0 + a1 - a2 - a3);
+			float h3 = 0.5f * (a0 - a1 - a2 + a3);
+			fdnBuf[0][fdnIdx[0]] = h0 + in;
+			fdnBuf[1][fdnIdx[1]] = h1 - in;
+			fdnBuf[2][fdnIdx[2]] = h2 + in;
+			fdnBuf[3][fdnIdx[3]] = h3 - in;
+			for (int n = 0; n < FDN_N; n++) {
+				if (++fdnIdx[n] >= fdnLen[n]) fdnIdx[n] = 0;
+			}
+			// orthogonale Auskopplungen -> geringe Korrelation zwischen den Kanaelen
+			revSL = 0.5f * (y[0] - y[1] + y[2] - y[3]);
+			revSR = 0.5f * (y[0] + y[1] - y[2] - y[3]);
+			revFL = 0.5f * (y[0] - y[1] - y[2] + y[3]);
+			revFR = 0.5f * (y[0] + y[1] + y[2] + y[3]);
+		}
+#endif
+
+		// --- LFE -------------------------------------------------------------
+		float lfe = biquadRun(lfeCoef, lfeSt2, biquadRun(lfeCoef, lfeSt1, 0.5f * (xL + xR)));
+
+		// write output-samples to _bufOut[channel][sample]
+		outL[i]   = UPMIX_GAIN_FRONT  * (yL + UPMIX_REVERB_FRONT * revFL);
+		outR[i]   = UPMIX_GAIN_FRONT  * (yR + UPMIX_REVERB_FRONT * revFR);
+		outC[i]   = UPMIX_GAIN_CENTER * yC;
+		outSL[i]  = UPMIX_GAIN_REAR   * (sL + UPMIX_REVERB_REAR * revSL);
+		outSR[i]  = UPMIX_GAIN_REAR   * (sR + UPMIX_REVERB_REAR * revSR);
+		outLFE[i] = UPMIX_LFE_GAIN * lfe;
+	}
+
+	// 3) Blockende: Rampen exakt auf Ziel setzen, Kovarianz glaetten
+	const float a = covAlpha;
+	const float oneMinusA = (1.0f - covAlpha) * invBs;
+	for (int b = 0; b < NB; b++) {
+		for (int k = 0; k < NCOEF; k++) coefCur[b][k] = coefTgt[b][k];
+		covLL[b] = a * covLL[b] + oneMinusA * accLL[b];
+		covRR[b] = a * covRR[b] + oneMinusA * accRR[b];
+		covLR[b] = a * covLR[b] + oneMinusA * accLR[b];
 	}
 }
 
-void fxUpmixerProcess() {
-	// this is the first approach on implementing an Stereo to 5.1 upmixing algorithm based on the
-	// PhD of Sebastian Kraft (https://openhsu.ub.hsu-hh.de/server/api/core/bitstreams/d2391f49-8092-4bb3-a1ad-85b558655dd7/content)
-	//
-	// it decompiles a stereo-signal into direct and indirect components (Primary-Ambient Extraction) and compiles a new 5.1 mix
-	//
-	// main idea is a Mid-Side (M/S) decomposition within the frequency-domain
-	// for each frequency-band a coefficient for coherence and similarity is calculated for left and right
-	// the two coefficients represents the primary (direct) and ambience (room) sound
-	// Step 1: collect 256 samples (16 intervals)
-	// Step 2: perform FFT
-	// Step 3: calculation of the interchannel-coherence
-	// Step 4: decorrelation for surround-channels
-	// Step 5: perform inverse FFT
-	// Step 6: assembling by adding the newbuffer on top of the output-buffer
-	// Step 7: prepare the output
-	// Step 8: delay-line for surround-channels
-	// Step 9: Apply LowPass of 7kHz on surround-speakers and 125Hz on LFE
+/*
+ * Berechnet aus der Kovarianz eines Bandes die Ziel-Mischkoeffizienten.
+ *
+ * Signalmodell:  x = u * S + n,  u = [cos(th), sin(th)],  E[nL^2]=E[nR^2]=Pn, unkorreliert
+ * Eigenzerlegung der 2x2-Kovarianz:
+ *   lambda1/2 = (P+Q)/2 +- sqrt(((P-Q)/2)^2 + C^2)
+ *   PS = lambda1 - lambda2,  Pn = lambda2,  th = 0.5*atan2(2C, P-Q)
+ * Wiener-Schaetzer (nachskaliert auf Sollleistung):
+ *   S^   = sqrt(k) * (cos*L + sin*R),         k = PS / lambda1
+ *   nL^  = gL * ((1-k*cos^2) L - k*cos*sin R)
+ *   nR^  = gR * (-k*cos*sin L + (1-k*sin^2) R)
+ */
+void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, float coefCur[]) {
+	float P = covLL;
+	float Q = covRR;
+	float C = covLR;
+	float tr = P + Q;
 
-	int arrayIdx = 0;
-
-	// Step 1: Collect data and trigger calculation every N/4 samples
-	// ============================================================================================
-	for (int i_ch = 0; i_ch < 2; i_ch++) {
-		memcpy(&upmixInputBuffer[i_ch][upmixInputBufferHead], _bufIn[i_ch], SAMPLES_IN_BUFFER * sizeof(float));
-	}
-	upmixInputSampleCounter += SAMPLES_IN_BUFFER; // keep track of received samples
-
-	// increase the head-pointer of the ringbuffer
-	upmixInputBufferHead += SAMPLES_IN_BUFFER;
-	if (upmixInputBufferHead >= FX_UPMIX_WINDOW_LEN) {
-		upmixInputBufferHead -= FX_UPMIX_WINDOW_LEN;
+	if (tr < 1.0e-10f) {
+		// Stille: Koeffizienten beibehalten
+		for (int k = 0; k < NCOEF; k++) t[k] = coefCur[k];
+		return;
 	}
 
-	// when N/2 or N/4 samples are received we can compute the algorithm
-	if (upmixInputSampleCounter == FX_UPMIX_RX_SAMPLE_COUNT) {
-		// we received N/4 new samples -> process data
-		upmixInputSampleCounter = 0; // reset input counter
-
-		// read the last FX_UPMIX_WINDOW_LEN samples out of the unsorted circular-buffer into the sorted FFT-buffer
-		for (int i_ch = 0; i_ch < 2; i_ch++) {
-			memcpy(&upmixFftInputBufferLR_real[i_ch][0], &upmixInputBuffer[i_ch][upmixInputBufferTail], (FX_UPMIX_WINDOW_LEN - upmixInputBufferTail) * sizeof(float));
-			// wrap-around of the end of ring-buffer and copy remaining samples
-			memcpy(&upmixFftInputBufferLR_real[i_ch][FX_UPMIX_WINDOW_LEN - upmixInputBufferTail], &upmixInputBuffer[i_ch][0], upmixInputBufferTail * sizeof(float));
-		}
-
-		// increase the tail-pointer of the ringbuffer by FX_UPMIX_RX_SAMPLE_COUNT
-		upmixInputBufferTail += FX_UPMIX_RX_SAMPLE_COUNT;
-		if (upmixInputBufferTail >= FX_UPMIX_WINDOW_LEN) {
-			upmixInputBufferTail -= FX_UPMIX_WINDOW_LEN;
-		}
-
-
-
-
-
-
-		// Step 2: perform FFT
-		// ============================================================================================
-		// now we have a consistent and sorted sample-buffer with the oldest sample at index 0 and the newest sample at the last index
-		// apply pre-calculated Hann-Window
-		for (int i_ch = 0; i_ch < 2; i_ch++) {
-			vecvmltf(&upmixFftInputBufferLR_real[i_ch][0], &upmixHannWindow[0], &upmixFftInputBufferLR_real[i_ch][0], FX_UPMIX_WINDOW_LEN);
-		}
-
-		// TODO: allocate different memory-location for data one compared to data two to increase performance
-		rfftf_2(&upmixFftInputBufferLR_real[0][0], &upmixFftInputBufferLR_imag[0][0],
-				&upmixFftInputBufferLR_real[1][0], &upmixFftInputBufferLR_imag[1][0],
-				&twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-
-
-
-
-		/*
-		// Step 3 (SIMD-optimized functions): calculation of the interchannel-coherence and create mask for direct-parts
-		// ============================================================================================
-		// magnitude (out = 2 * sqrt(Re² + Im²) / fftsize)
-		float magnitude[3][FX_UPMIX_WINDOW_LEN_HALF];
-		float power[2][FX_UPMIX_WINDOW_LEN_HALF];
-		fftf_magnitude(&upmixFftInputBufferLR_real[0][0], &upmixFftInputBufferLR_imag[0][0], &magnitude[0][0], FX_UPMIX_WINDOW_LEN, 2); // mode=2 when using data from rfftf_2()
-		fftf_magnitude(&upmixFftInputBufferLR_real[1][0], &upmixFftInputBufferLR_imag[1][0], &magnitude[1][0], FX_UPMIX_WINDOW_LEN, 2); // mode=2 when using data from rfftf_2()
-		// calculate power
-		vecvmltf(&magnitude[0][0], &magnitude[0][0], &power[0][0], FX_UPMIX_WINDOW_LEN_HALF); // a, b, output, samples
-		vecvmltf(&magnitude[1][0], &magnitude[1][0], &power[1][0], FX_UPMIX_WINDOW_LEN_HALF); // a, b, output, samples
-
-		// cross-correlation (real-part)
-		float crossCorrellation[2][FX_UPMIX_WINDOW_LEN_HALF]; // (Re(x) * Re(y) +/- Im(x) * Im(y))
-		crosscorrf(&crossCorrellation[real][0], &upmixFftInputBufferLR_real[0][0], &upmixFftInputBufferLR_imag[0][0], FX_UPMIX_WINDOW_LEN_HALF, FX_UPMIX_WINDOW_LEN_HALF); // output[lags], input_x[samples], input_y[samples], samples, lags
-
-		// cross-correlation (imag-part)
-		// first calculate Re²
-		vecvmltf(&upmixFftInputBufferLR_real[0][0], &upmixFftInputBufferLR_real[0][0], &upmixFftTempBuffer_real[0], FX_UPMIX_WINDOW_LEN_HALF); // a, b, output, samples
-		// now calculate Im²
-		vecvmltf(&upmixFftInputBufferLR_imag[0][0], &upmixFftInputBufferLR_imag[0][0], &upmixFftTempBuffer_imag[0], FX_UPMIX_WINDOW_LEN_HALF); // a, b, output, samples
-		// now calcualte Re² - Im²
-		vecvsubf(&upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &crossCorrellation[imag][0], FX_UPMIX_WINDOW_LEN_HALF); // a, b, output, samples
-
-		//magnitude Left-Right
-		fftf_magnitude(&crossCorrellation[real][0], &crossCorrellation[imag][0], &magnitude[2][0], FX_UPMIX_WINDOW_LEN, 2); // mode=2 when using data from rfftf_2()
-
-		...
-		...
-		...
-		*/
-
-
-		// Step 3: calculation of the interchannel-coherence and create mask for direct-parts
-		// ============================================================================================
-		#pragma loop_count(FX_UPMIX_WINDOW_LEN_HALF)
-		for (int k = 0; k < FX_UPMIX_WINDOW_LEN_HALF; k++) {
-			// get current values for left and right
-			float reL = upmixFftInputBufferLR_real[0][k];
-			float imL = upmixFftInputBufferLR_imag[0][k];
-			float reR = upmixFftInputBufferLR_real[1][k];
-			float imR = upmixFftInputBufferLR_imag[1][k];
-
-			// cross-power: power = Re² + Im²
-			float powerL = reL*reL + imL*imL;
-			float powerR = reR*reR + imR*imR;
-
-			// magnitude = sqrt(Re² + Im²)
-			float magnitudeL = sqrtf(powerL);
-			float magnitudeR = sqrtf(powerR);
-			/*
-			// TODO: check if following code is faster compared to sqrtf()
-			// fast approximation of 1/mag
-			float invMagnitudeL = fast_inv_sqrt(powerL + 1e-6f);
-			float invMagnitudeR = fast_inv_sqrt(powerR + 1e-6f);
-			float magnitudeL = powerL * invMagnitudeL; // mag = power * (1/sqrt(power))
-			float magnitudeR = powerR * invMagnitudeR;
-			*/
-
-			// calculate magnitude of the cross-correlation
-			float reCross = reL * reR + imL * imR;
-			float imCross = imL * reR - reL * imR;
-			float powerCross = reCross*reCross + imCross*imCross;
-			float magnitudeLR = sqrtf(powerCross); // sqrt(Re² + Im²) <- here we keep sqrtf()
-
-			// estimate the coherence-factor phi
-			// phi = 1 -> total coherence: channel left/right are identical
-			// phi = 0.5 -> partly coherent: lot of stereo-effect
-			// phi = 0 -> no coherence: channel left/right are totally different
-			float invSumPower = 1.0f / (powerL + powerR + 1e-6f);
-			float phi = (2.0f * magnitudeLR) * invSumPower;
-			if (phi > 1) { phi = 1.0f; } else if (phi < 0) { phi = 0.0f; } // limit to 0..1
-			// TODO: implement transient-detection and force phi=1 on steep transients to focus this to the front
-
-			// take pan-level into account
-			// pan = 1 -> mono signal
-			// pan = 0 -> hard left/right signal
-			float invSumMagnitude = 1.0f / (magnitudeL + magnitudeR + 1e-6f);
-			float pan = (2.0f * fminf(magnitudeL, magnitudeR)) * invSumMagnitude;
-			if (pan > 1) { pan = 1.0f; } else if (pan < 0) { pan = 0.0f; } // limit to 0..1
-
-			// calculate masks for all channels
-			float pannedPrimaryMask = phi * (1.0f - pan);
-			float totalMag = magnitudeL + magnitudeR + 1e-6f;
-			float weightL;
-			float weightR;
-			if (totalMag != 0) {
-				weightL = magnitudeL / totalMag;
-				weightR = magnitudeR / totalMag;
-			}else{
-				weightL = 1.0f;
-				weightR = 1.0f;
-			}
-			maskLeft[k]  = pannedPrimaryMask * weightL;
-			maskRight[k] = pannedPrimaryMask * weightR;
-
-			maskCenter[k] = phi * pan;
-			maskAmbient[k] = 1.0f - phi;
-
-			// increase the contrast between individual speaker-channels by using powf() for the channels
-			#if FX_UPMIX_CONTRAST_ENHANCEMENT == 0
-				// we are not using any contrast enhancement. The transition between channels can be very smooth
-			#elif FX_UPMIX_CONTRAST_ENHANCEMENT == 1
-				// we are using a power of 1.5 using a rough estimation with sqrtf() to increase speed
-				maskLeft[k] = maskLeft[k] * sqrtf(maskLeft[k]);
-				maskRight[k] = maskRight[k] * sqrtf(maskRight[k]);
-				maskCenter[k] = maskCenter[k] * sqrtf(maskCenter[k]);
-				maskAmbient[k] = maskAmbient[k] * sqrtf(maskAmbient[k]);
-			#elif FX_UPMIX_CONTRAST_ENHANCEMENT == 2
-				// calculating x * x is much faster than powf(x, 2)
-				maskLeft[k] = maskLeft[k] * maskLeft[k];
-				maskRight[k] = maskRight[k] * maskRight[k];
-				maskCenter[k] = maskCenter[k] * maskCenter[k];
-				maskAmbient[k] = maskAmbient[k] * maskAmbient[k];
-			#else
-				// use powf() for values above 2
-				maskLeft[k] = powf(maskLeft[k], FX_UPMIX_CONTRAST_ENHANCEMENT);
-				maskRight[k] = powf(maskRight[k], FX_UPMIX_CONTRAST_ENHANCEMENT);
-				maskCenter[k] = powf(maskCenter[k], FX_UPMIX_CONTRAST_ENHANCEMENT);
-				maskAmbient[k] = powf(maskAmbient[k], FX_UPMIX_CONTRAST_ENHANCEMENT);
-			#endif
-
-			#if FX_UPMIX_CONTRAST_ENHANCEMENT != 0
-				float sumMasks = maskLeft[k] + maskRight[k] + maskCenter[k] + maskAmbient[k];
-				float norm;
-				if (sumMasks != 0) {
-					norm = 1.0f / sumMasks;
-				}else{
-					norm = 1.0f;
-				}
-				maskLeft[k] = maskLeft[k] * norm;
-				maskRight[k] = maskRight[k] * norm;
-				maskCenter[k] = maskCenter[k] * norm;
-				maskAmbient[k] = maskAmbient[k] * norm;
-			#endif
-		}
-
-		// smooth masks using out = (in - in_z) * coeff + in_z
-//		for (int k = 0; k < (FX_UPMIX_WINDOW_LEN_HALF); k++) {
-//			maskLeft[k] = (maskLeft[k] - maskLeft_z[k]) * 0.003f + maskLeft_z[k]; // alpha = 0.3 for faster reaction
-//			maskRight[k] = (maskRight[k] - maskRight_z[k]) * 0.0003f + maskRight_z[k]; // alpha = 0.3 for faster reaction
-//			maskCenter[k] = (maskCenter[k] - maskCenter_z[k]) * 0.3f + maskCenter_z[k]; // alpha = 0.3 for faster reaction
-//			maskAmbient[k] = (maskAmbient[k] - maskAmbient_z[k]) * 0.0001f + maskAmbient_z[k]; // alpha = 0.1 for slower reaction (ambience)
-//		}
-//		memcpy(&maskLeft_z[0], &maskLeft[0], sizeof(maskLeft));
-//		memcpy(&maskRight_z[0], &maskRight[0], sizeof(maskRight));
-//		memcpy(&maskCenter_z[0], &maskCenter[0], sizeof(maskCenter));
-//		memcpy(&maskAmbient_z[0], &maskAmbient[0], sizeof(maskAmbient));
-
-
-
-		// Step 4: decorrelation for surround-channels
-		// ============================================================================================
-		float *reBufL = &upmixFftOutputBufferLR_real[0][0];
-		float *imBufL = &upmixFftOutputBufferLR_imag[0][0];
-		float *reBufR = &upmixFftOutputBufferLR_real[1][0];
-		float *imBufR = &upmixFftOutputBufferLR_imag[1][0];
-		float *reBufC = &upmixFftOutputBufferC_real[0];
-		float *imBufC = &upmixFftOutputBufferC_imag[0];
-		float *reBufBL = &upmixFftOutputBufferBackLR_real[0][0];
-		float *imBufBL = &upmixFftOutputBufferBackLR_imag[0][0];
-		float *reBufBR = &upmixFftOutputBufferBackLR_real[1][0];
-		float *imBufBR = &upmixFftOutputBufferBackLR_imag[1][0];
-
-		for (int k = 0; k < (FX_UPMIX_WINDOW_LEN_HALF); k++) {
-			#if FX_UPMIX_ADD_AMBIENCE_TO_LR == 0
-				// left: panned direct sound + 30% ambient
-				reBufL[k] = upmixFftInputBufferLR_real[0][k] * maskLeft[k];
-				imBufL[k] = upmixFftInputBufferLR_imag[0][k] * maskLeft[k];
-
-				// right: panned direct sound + 30% ambient
-				reBufR[k] = upmixFftInputBufferLR_real[1][k] * maskRight[k];
-				imBufR[k] = upmixFftInputBufferLR_imag[1][k] * maskRight[k];
-			#else
-				// left: panned direct sound + 30% ambient
-				reBufL[k] = upmixFftInputBufferLR_real[0][k] * (maskLeft[k] + maskAmbient[k] * 0.3f);
-				imBufL[k] = upmixFftInputBufferLR_imag[0][k] * (maskLeft[k] + maskAmbient[k] * 0.3f);
-
-				// right: panned direct sound + 30% ambient
-				reBufR[k] = upmixFftInputBufferLR_real[1][k] * (maskRight[k] + maskAmbient[k] * 0.3f);
-				imBufR[k] = upmixFftInputBufferLR_imag[1][k] * (maskRight[k] + maskAmbient[k] * 0.3f);
-			#endif
-
-			// center: direct sound
-			reBufC[k] = (upmixFftInputBufferLR_real[0][k] + upmixFftInputBufferLR_real[1][k]) * maskCenter[k] * 0.707f; // 1/sqrt(2)
-			imBufC[k] = (upmixFftInputBufferLR_imag[0][k] + upmixFftInputBufferLR_imag[1][k]) * maskCenter[k] * 0.707f; // 1/sqrt(2)
-
-			#if FX_UPMIX_PHASEINVERTED_BACK_LR == 0
-				// backLeft: containing all uncorrelated parts
-				reBufBL[k] = upmixFftInputBufferLR_real[0][k] * maskAmbient[k];
-				imBufBL[k] = upmixFftInputBufferLR_imag[0][k] * maskAmbient[k];
-
-				// backRight: containing all uncorrelated parts
-				reBufBR[k] = upmixFftInputBufferLR_real[1][k] * maskAmbient[k];
-				imBufBR[k] = upmixFftInputBufferLR_imag[1][k] * maskAmbient[k];
-			#else
-				// backLeft: containing all uncorrelated parts
-				reBufBL[k] = -upmixFftInputBufferLR_imag[0][k] * maskAmbient[k];
-				imBufBL[k] = upmixFftInputBufferLR_real[0][k] * maskAmbient[k];
-
-				// backRight: containing all uncorrelated parts
-				reBufBR[k] = upmixFftInputBufferLR_imag[1][k] * maskAmbient[k];
-				imBufBR[k] = -upmixFftInputBufferLR_real[1][k] * maskAmbient[k];
-			#endif
-
-
-
-
-
-			// calculate soft roll-off starting at 8kHz in frequency domain
-			float freq = (float)k * bin_to_hz;
-			float surroundDamping = 1.0f;
-			// damp only when we are above the desired frequency
-			if (freq > surroundCutoff) {
-				float f_ratio = freq / surroundCutoff;
-				surroundDamping = 1.0f / sqrtf(1.0f + (f_ratio * f_ratio));
-			}
-			reBufBL[k] *= surroundDamping;
-			imBufBL[k] *= surroundDamping;
-			reBufBR[k] *= surroundDamping;
-			imBufBR[k] *= surroundDamping;
-		}
-
-
-		// calculate the Nyquist frequency -> add 2nd half of the spectrum
-		// TODO: check if we can mitigate this or if there is a built-in-function. Maybe ifftf() can be used with different parameters
-		for (int i = 1; i < (FX_UPMIX_WINDOW_LEN_HALF); i++) {
-			int mirrIdx = FX_UPMIX_WINDOW_LEN - i;
-
-			reBufL[mirrIdx] = reBufL[i]; // Re=Re, Im=-Im
-			imBufL[mirrIdx] = -imBufL[i]; // Re=Re, Im=-Im
-
-			reBufR[mirrIdx] = reBufR[i]; // Re=Re, Im=-Im
-			imBufR[mirrIdx] = -imBufR[i]; // Re=Re, Im=-Im
-
-			reBufC[mirrIdx] = reBufC[i]; // Re=Re, Im=-Im
-			imBufC[mirrIdx] = -imBufC[i]; // Re=Re, Im=-Im
-
-			reBufBL[mirrIdx] = reBufBL[i]; // Re=Re, Im=-Im
-			imBufBL[mirrIdx] = -imBufBL[i]; // Re=Re, Im=-Im
-
-			reBufBR[mirrIdx] = reBufBR[i]; // Re=Re, Im=-Im
-			imBufBR[mirrIdx] = -imBufBR[i]; // Re=Re, Im=-Im
-		}
-
-
-
-
-
-
-		// Step 5: perform inverse-FFT
-		// ============================================================================================
-		// TODO: allocate different memory-location for real-parts compared to imag-parts to increase performance
-		ifftf(reBufL, imBufL, &upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-		ifftf(reBufR, imBufR, &upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-		ifftf(reBufC, imBufC, &upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-		ifftf(reBufBL, imBufBL, &upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-		ifftf(reBufBR, imBufBR, &upmixFftTempBuffer_real[0], &upmixFftTempBuffer_imag[0], &twidtab_real[0], &twidtab_imag[0], FX_UPMIX_WINDOW_LEN);
-
-		// apply pre-calculated Hann-Window again to mitigate harmonics
-		vecvmltf(reBufL, &upmixHannWindow[0], reBufL, FX_UPMIX_WINDOW_LEN);
-		vecvmltf(reBufR, &upmixHannWindow[0], reBufR, FX_UPMIX_WINDOW_LEN);
-		vecvmltf(reBufC, &upmixHannWindow[0], reBufC, FX_UPMIX_WINDOW_LEN);
-		vecvmltf(reBufBL, &upmixHannWindow[0], reBufBL, FX_UPMIX_WINDOW_LEN);
-		vecvmltf(reBufBR, &upmixHannWindow[0], reBufBR, FX_UPMIX_WINDOW_LEN);
-
-
-
-
-
-
-		// Step 6: assembling by adding the newbuffer on top of the output-buffer: upmixOutputBuffer += upmixNewBuffer
-		// ============================================================================================
-		// remove old samples (shift array by FX_UPMIX_RX_SAMPLE_COUNT to the left)
-		for (int i_ch = 0; i_ch < 5; i_ch++) {
-			arrayIdx = 0;
-			for (int i = 0; i < (FX_UPMIX_FFT_HOP_VALUE - 1); i++) {
-				// shift the samples to the left
-				memcpy(&upmixOutputBuffer[i_ch][arrayIdx], &upmixOutputBuffer[i_ch][arrayIdx + FX_UPMIX_RX_SAMPLE_COUNT], FX_UPMIX_RX_SAMPLE_COUNT * sizeof(float));
-				// increment array index
-				arrayIdx += FX_UPMIX_RX_SAMPLE_COUNT;
-			}
-			// set the last elements to zero
-			memset(&upmixOutputBuffer[i_ch][arrayIdx], 0, FX_UPMIX_RX_SAMPLE_COUNT * sizeof(float));
-		}
-
-		// now assemble the new values for left, right, center, back-left and back-right
-		vecvaddf(&upmixOutputBuffer[0][0], reBufL, &upmixOutputBuffer[0][0], FX_UPMIX_WINDOW_LEN);
-		vecvaddf(&upmixOutputBuffer[1][0], reBufR, &upmixOutputBuffer[1][0], FX_UPMIX_WINDOW_LEN);
-		vecvaddf(&upmixOutputBuffer[2][0], reBufC, &upmixOutputBuffer[2][0], FX_UPMIX_WINDOW_LEN);
-		vecvaddf(&upmixOutputBuffer[3][0], reBufBL, &upmixOutputBuffer[3][0], FX_UPMIX_WINDOW_LEN);
-		vecvaddf(&upmixOutputBuffer[4][0], reBufBR, &upmixOutputBuffer[4][0], FX_UPMIX_WINDOW_LEN);
-
-
-
-
-
-		// Step 7: prepare the output
-		// ============================================================================================
-		// upmixOutputBuffer contains 1024 samples, but only the first 256 are ready to be output
-		// as we are using a 16 sample-TDM-buffer, we have to take track of the already sent samples
-		// by using the upmixOutputSampleCounter. First it has to be reset to 0 and then incremented by the
-		// number of sent (received) samples
-		upmixOutputSampleCounter = 0; // we have calculated the next N/2 or N/4 output-samples, so reset the read-pointer
+	float h = 0.5f * (P - Q);
+	float disc = safeSqrtf(h * h + C * C);
+	float l1 = 0.5f * tr + disc;
+	float l2 = 0.5f * tr - disc;
+	if (l2 < 0.0f) l2 = 0.0f;
+	float PS = l1 - l2;
+	float Pn = l2;
+	float k  = PS / (l1 + UPMIX_EPS);
+
+	float th = 0.5f * atan2f(2.0f * C, P - Q);   // (-pi/2 .. pi/2]
+	float cs = cosf(th);                          // >= 0
+	float sn = sinf(th);                          // < 0: gegenphasig
+
+	// --- Direktschall ------------------------------------------------------
+	float sqk = safeSqrtf(k) * UPMIX_PRIMARY_GAIN;
+	float vL = sqk * cs;
+	float vR = sqk * sn;
+
+	// Richtung 0 (links) .. 1 (rechts)
+	float absTh = fabsf(th);
+	float p = absTh / UPMIX_HALF_PI;
+	p = clampf(0.5f + (p - 0.5f) * UPMIX_FRONT_WIDTH, 0.0f, 1.0f);
+
+	// klassisches 2-Kanal-Panning
+	float g2L = cosf(p * UPMIX_HALF_PI);
+	float g2R = sinf(p * UPMIX_HALF_PI);
+	// 3-Kanal-Panning L-C-R
+	float g3L, g3C, g3R;
+	if (p <= 0.5f) {
+		float a = p * 2.0f * UPMIX_HALF_PI;
+		g3L = cosf(a); g3C = sinf(a); g3R = 0.0f;
+	} else {
+		float a = (p - 0.5f) * 2.0f * UPMIX_HALF_PI;
+		g3L = 0.0f; g3C = cosf(a); g3R = sinf(a);
 	}
+	// gegenphasige Anteile (sn < 0) nicht in den Center legen: dort wuerde
+	// die Mono-Summe ausloeschen. Center-Anteil daher mit sin^2(2th) ausblenden.
+	float s2 = 2.0f * sn * cs;                // sin(2th)
+	float anti = (sn < 0.0f) ? s2 * s2 : 0.0f;
+	const float m = UPMIX_CENTER_AMOUNT * (1.0f - anti);
+	float gL = (1.0f - m) * g2L + m * g3L;
+	float gC = m * g3C;
+	float gR = (1.0f - m) * g2R + m * g3R;
+	float norm = 1.0f / safeSqrtf(gL * gL + gC * gC + gR * gR + UPMIX_EPS);
+	gL *= norm; gC *= norm; gR *= norm;
+	if (sn < 0.0f) gR = -gR;                  // Polaritaet im Front-Bus erhalten
 
-	// copy data to output-buffer
-	memcpy(_bufOut[0], &upmixOutputBuffer[0][upmixOutputSampleCounter], SAMPLES_IN_BUFFER * sizeof(float)); // left
-	memcpy(_bufOut[1], &upmixOutputBuffer[1][upmixOutputSampleCounter], SAMPLES_IN_BUFFER * sizeof(float)); // right
-	memcpy(_bufOut[2], &upmixOutputBuffer[2][upmixOutputSampleCounter], SAMPLES_IN_BUFFER * sizeof(float)); // center
+	// gegenphasiger Anteil -> hinten (maximal bei th = -45 Grad)
+	float r = UPMIX_ANTIPHASE_TO_REAR * anti;
+	if (r < UPMIX_REAR_DIRECT * UPMIX_REAR_DIRECT) r = UPMIX_REAR_DIRECT * UPMIX_REAR_DIRECT;
+	float fF = safeSqrtf(1.0f - r);
+	float fR = safeSqrtf(r);
+	float gSL = cs;                           // cos(|th|)
+	float gSR = fabsf(sn);                    // sin(|th|)
 
+	// --- Raumanteil (Ambience) ---------------------------------------------
+	float kcs = k * cs * sn;
+	float aLL = 1.0f - k * cs * cs;
+	float aLR = -kcs;
+	float aRL = -kcs;
+	float aRR = 1.0f - k * sn * sn;
 
-	// Step 8: delay-line for surround-channels
-	// ============================================================================================
-	// feed delay line with current surround_signal
-	for	(int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		delayLineBackLeft[delayLineHead] = upmixOutputBuffer[3][upmixOutputSampleCounter + s];
-		delayLineBackRight[delayLineHead] = upmixOutputBuffer[4][upmixOutputSampleCounter + s];
-		delayLineHead++;
-		if (delayLineHead == FX_UPMIXER_BUFFER_SIZE) {
-			delayLineHead = 0;
-		}
-	}
-	// read surround_signal from delay line
-	int delayLineTailLeft = delayLineHead - (FX_UPMIXER_DELAY_BACKLEFT_MS * FX_UPMIXER_SAMPLING_RATE / 1000); // here we set the delay in milliseconds
-	int delayLineTailRight = delayLineHead - (FX_UPMIXER_DELAY_BACKRIGHT_MS * FX_UPMIXER_SAMPLING_RATE / 1000); // here we set the delay in milliseconds
-	if (delayLineTailLeft < 0) { delayLineTailLeft += FX_UPMIXER_BUFFER_SIZE; } // manual wrap-around
-	if (delayLineTailRight < 0) { delayLineTailRight += FX_UPMIXER_BUFFER_SIZE; } // manual wrap-around
-	for	(int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		_bufOut[3][s] = delayLineBackLeft[delayLineTailLeft++];
-		if (delayLineTailLeft == FX_UPMIXER_BUFFER_SIZE) { delayLineTailLeft = 0; }
+	float eL = quadForm(aLL, aLR, P, Q, C);
+	float eR = quadForm(aRL, aRR, P, Q, C);
+	if (eL < 0.0f) eL = 0.0f;                 // Rundungsfehler abfangen
+	if (eR < 0.0f) eR = 0.0f;
+	float gnL = clampf(safeSqrtf(Pn / (eL + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
+	float gnR = clampf(safeSqrtf(Pn / (eR + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
+	aLL *= gnL; aLR *= gnL;
+	aRL *= gnR; aRR *= gnR;
 
-		_bufOut[4][s] = delayLineBackRight[delayLineTailRight++];
-		if (delayLineTailRight == FX_UPMIXER_BUFFER_SIZE) { delayLineTailRight = 0; }
-	}
+	const float fa = UPMIX_FRONT_AMBIENCE;
+	const float ra = UPMIX_REAR_AMBIENCE;
 
-
-
-
-
-
-
-
-	// Step 9: Apply LowPass of 7kHz on surround-speakers and 125Hz on LFE
-	// ============================================================================================
-	/*
-	// Single-Pole LowPass: output = zoutput + coeff * (input - zoutput)
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		for (int i_ch = 0; i_ch < 2; i_ch++) {
-			outBuf[3 + i_ch][s] = lowPassSurroundState[i_ch] + lowPassSurroundCoeff * (outBuf[3 + i_ch][s] - lowPassSurroundState[i_ch]);
-			lowPassSurroundState[i_ch] = outBuf[3 + i_ch][s];
-		}
-	}
-	*/
-
-	// calculate LFE as sum of stereo-channels with 125 Hz HighCut
-	// Single-Pole LowPass: output = zoutput + coeff * (input - zoutput)
-	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		float inputSum = (_bufIn[0][s] + _bufIn[1][s]) * 0.5f; // SHARC supports Dual-MAC in a single clock-cycle
-		lowPassSubState += lowPassSubCoeff * (inputSum - lowPassSubState); // SHARC supports Dual-MAC in a single clock-cycle
-		_bufOut[5][s] = lowPassSubState;
-	}
-
-
-
-
-
-
-
-
-	// increase pointer for next read
-	upmixOutputSampleCounter += SAMPLES_IN_BUFFER;
-	if (upmixOutputSampleCounter >= FX_UPMIX_RX_SAMPLE_COUNT) {
-		upmixOutputSampleCounter -= FX_UPMIX_RX_SAMPLE_COUNT;
-	}
+	// Bus L
+	t[0] = fF * gL * vL + fa * aLL;
+	t[1] = fF * gL * vR + fa * aLR;
+	// Bus R
+	t[2] = fF * gR * vL + fa * aRL;
+	t[3] = fF * gR * vR + fa * aRR;
+	// Bus C
+	t[4] = fF * gC * vL;
+	t[5] = fF * gC * vR;
+	// Bus SL
+	t[6] = fR * gSL * vL + ra * aLL;
+	t[7] = fR * gSL * vR + ra * aLR;
+	// Bus SR
+	t[8] = fR * gSR * vL + ra * aRL;
+	t[9] = fR * gSR * vR + ra * aRR;
 }
 
 #endif
