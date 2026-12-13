@@ -22,6 +22,10 @@ class fxDelay : public fx {
     	int _delayLineHead; // this is valid for all delay-lines of same length
     	int _delayLineTailOffsetL;
     	int _delayLineTailOffsetR;
+
+		float* _extMem;
+		int _extMemSize;
+		int _extMemClearPos;
 };
 
 #endif /* fxDelay_H_ */

@@ -47,11 +47,17 @@ fxDelay::fxDelay(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) :
 	_delayLineTailOffsetL = 16800;
 	_delayLineTailOffsetR = 21600;
 
+	_extMem = (float*)(_memoryAddress);
+
 	// initialize delay-lines in external memory
 	_delayLineL = (float*)(_memoryAddress);
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
 	_delayLineR = (float*)(_memoryAddress);
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
+
+	// size of the available SDRAM. Will be cleared in startup-process lateron.
+	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemClearPos = 0;
 
 	// set internal parameters
 	_delayLineHead = 0;
@@ -59,6 +65,11 @@ fxDelay::fxDelay(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) :
 
 fxDelay::~fxDelay() {
     // destructor
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] = 0;
+		_bufOut[1][s] = 0;
+	}
 }
 
 // human-friendly parameter-settings, but more expensive for the DSP
@@ -81,21 +92,24 @@ void fxDelay::rxData(float data[], int len) {
 
 void fxDelay::process() {
 	if (_startup) {
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			_bufOut[0][s] = 0;
-			_bufOut[1][s] = 0;
+		// clear the used SD-RAM
+		int end = _extMemClearPos + 1024;
+		if (end > _extMemSize) end = _extMemSize;
+		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;
+		_extMemClearPos = end;
 
-			_delayLineL[_delayLineHead] = 0;
-			_delayLineR[_delayLineHead] = 0;
-			_delayLineHead++;
-			if (_delayLineHead >= _delayLineBufferSize) {
-				_delayLineHead = 0;
-				_startup = false;
-			}
+		for (int ch = 0; ch < 2; ch++) {
+			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) _bufOut[ch][i] = 0.0f;
 		}
 
+		if (_extMemClearPos >= _extMemSize) {
+			// buffer is empty -> clear read/write-positions and start effect
+			_extMemClearPos = 0;
+			_startup = false;
+		}
 		return;
 	}
+
 
 	int tail;
 	float delayedSampleL;
