@@ -98,6 +98,9 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	_bufOut[4] = bufOut[4]; // back-right
 	_bufOut[5] = bufOut[5]; // LFE
 
+	// alle SDRAM-Puffer liegen lueckenlos hintereinander ab _extMem
+	_extMem = (float*)(_memoryAddress);
+
 	apBufL0 = (float*)(_memoryAddress);
 	_memoryAddress += (AP_L0 * sizeof(float));
 	apBufL1 = (float*)(_memoryAddress);
@@ -123,6 +126,20 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	_memoryAddress += (REAR_DELAY_LEN_MAX * sizeof(float));
 	rearDelayR = (float*)(_memoryAddress);
 	_memoryAddress += (REAR_DELAY_LEN_MAX * sizeof(float));
+
+	for (int n = 0; n < DIFF_IN_N; n++) {
+		diffInBuf[n] = (float*)(_memoryAddress);
+		_memoryAddress += (diffInLen[n] * sizeof(float));
+	}
+	for (int n = 0; n < FDN_N; n++) {
+		diffLoopBuf[n] = (float*)(_memoryAddress);
+		_memoryAddress += (diffLoopLen[n] * sizeof(float));
+	}
+
+	// size of the available SDRAM. Will be cleared in startup-process lateron.
+	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemClearPos = 0;
+	_startup = true;
 
 	// set internal parameters
 	_delayLineHead = 0;
@@ -164,29 +181,25 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	}
 
 	// Rear-Kette
-	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
-	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
-	float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
-
-	for (int i = 0; i < paramRearDelayLength; i++) { rearDelayL[i] = 0.0f; rearDelayR[i] = 0.0f; }
 	rearDelayIdx = 0;
 	biquadDesign(&rearHpCoef, 1, UPMIX_REAR_HP_HZ, 0.7071f);
 	biquadDesign(&rearLpCoef, 0, UPMIX_REAR_LP_HZ, 0.7071f);
 	biquadReset(&rearHpStL); biquadReset(&rearHpStR);
 	biquadReset(&rearLpStL); biquadReset(&rearLpStR);
 	for (int a = 0; a < AP_NUM; a++) {
-		for (int i = 0; i < apLenL[a]; i++) apBufL[a][i] = 0.0f;
-		for (int i = 0; i < apLenR[a]; i++) apBufR[a][i] = 0.0f;
 		apIdxL[a] = 0;
 		apIdxR[a] = 0;
 	}
 
 	for (int n = 0; n < FDN_N; n++) {
-		for (int i = 0; i < fdnLen[n]; i++) fdnBuf[n][i] = 0.0f;
 		fdnIdx[n] = 0;
+		diffLoopIdx[n] = 0;
 		fdnLp[n] = 0.0f;
-		// -60 dB nach RT60 Sekunden
-		fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (dsp.samplerate * paramReverbRT60));
+		// -60 dB nach RT60 Sekunden (Umlaufzeit = Leitung + Schleifen-Allpass)
+		fdnGain[n] = powf(10.0f, -3.0f * (float)(fdnLen[n] + diffLoopLen[n]) / (dsp.samplerate * paramReverbRT60));
+	}
+	for (int n = 0; n < DIFF_IN_N; n++) {
+		diffInIdx[n] = 0;
 	}
 	fdnDamp = expf(-2.0f * M_PI * UPMIX_REVERB_DAMP_HZ / dsp.samplerate);
 
@@ -213,20 +226,17 @@ void fxUpmixer::rxData(float data[], int len) {
 	paramRearAmbience = data[5];
 	paramRearDirect = data[6];
 	paramRearDelayLength = ((int)(data[7] * dsp.samplerate / 1000.0f) + 1);
+	if (paramRearDelayLength > REAR_DELAY_LEN_MAX) paramRearDelayLength = REAR_DELAY_LEN_MAX;
+	if (paramRearDelayLength < 1) paramRearDelayLength = 1;
 	paramDecorrelationGain = data[8];
 	paramReverbSend = data[9];
 
 	if (paramReverbRT60 != data[10]) {
 		paramReverbRT60 = data[10];
 
-		// update reverb
-		float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
 		for (int n = 0; n < FDN_N; n++) {
-			for (int i = 0; i < fdnLen[n]; i++) fdnBuf[n][i] = 0.0f;
-			fdnIdx[n] = 0;
-			fdnLp[n] = 0.0f;
-			// -60 dB nach RT60 Sekunden
-			fdnGain[n] = powf(10.0f, -3.0f * (float)fdnLen[n] / (dsp.samplerate * paramReverbRT60));
+			// -60 dB nach RT60 Sekunden (Umlaufzeit = Leitung + Schleifen-Allpass)
+			fdnGain[n] = powf(10.0f, -3.0f * (float)(fdnLen[n] + diffLoopLen[n]) / (dsp.samplerate * paramReverbRT60));
 		}
 	}
 	paramReverbRear = data[11];
@@ -234,6 +244,29 @@ void fxUpmixer::rxData(float data[], int len) {
 }
 
 void fxUpmixer::process() {
+	if (_startup) {
+		// clear the used SD-RAM
+		int end = _extMemClearPos + UPMIX_CLEAR_PER_BLOCK;
+		if (end > _extMemSize) end = _extMemSize;
+		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;
+		_extMemClearPos = end;
+
+		for (int ch = 0; ch < 6; ch++) {
+			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) _bufOut[ch][i] = 0.0f;
+		}
+
+		if (_extMemClearPos >= _extMemSize) {
+			// Puffer leer -> Lese-/Schreibpositionen passend zuruecksetzen
+			rearDelayIdx = 0;
+			for (int a = 0; a < AP_NUM; a++) { apIdxL[a] = 0; apIdxR[a] = 0; }
+			for (int n = 0; n < FDN_N; n++) { fdnIdx[n] = 0; diffLoopIdx[n] = 0; fdnLp[n] = 0.0f; }
+			for (int n = 0; n < DIFF_IN_N; n++) diffInIdx[n] = 0;
+			_extMemClearPos = 0;
+			_startup = false;
+		}
+		return;
+	}
+
 	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
 	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
 	float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
@@ -318,9 +351,17 @@ void fxUpmixer::process() {
 		float revSL = 0.0f, revSR = 0.0f, revFL = 0.0f, revFR = 0.0f;
 		{
 			float in = (dL + dR) * (0.5f * paramReverbSend);
+
+			// Eingangs-Diffusor: verschmiert den Einsatz zu einem dichten Anfang
+			for (int n = 0; n < DIFF_IN_N; n++) {
+				in = allpassRun(diffInBuf[n], diffInLen[n], diffInIdx[n], UPMIX_DIFF_IN_G, in);
+			}
+
 			float y[FDN_N];
 			for (int n = 0; n < FDN_N; n++) {
 				float v = fdnBuf[n][fdnIdx[n]];
+				// Schleifen-Diffusor: erhoeht die Echodichte mit jedem Umlauf
+				v = allpassRun(diffLoopBuf[n], diffLoopLen[n], diffLoopIdx[n], UPMIX_DIFF_LOOP_G, v);
 				y[n] = v;
 				// Hochfrequenzdaempfung (Einpol-Tiefpass) und Abklinggewicht
 				fdnLp[n] = v + fdnDamp * (fdnLp[n] - v);
