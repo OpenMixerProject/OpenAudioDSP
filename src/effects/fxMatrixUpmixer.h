@@ -14,7 +14,7 @@ class fxMatrixUpmixer : public fx {
         fxMatrixUpmixer(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
         ~fxMatrixUpmixer();
         void rxData(float data[], int len);
-        fxType getType() { return FX_MATRIXUPMIXER; };
+        fxType getType() { return FX_UPMIXER; };
         void process();
     private:
         float* __restrict _bufIn[2];
