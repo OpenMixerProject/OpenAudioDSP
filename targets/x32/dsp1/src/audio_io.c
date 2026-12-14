@@ -37,11 +37,12 @@ void audioRxISR(uint32_t iid, void *handlerarg) {
 	audioGlitchDetected = audioProcess;
 }
 
+// One sample per channel (the first of the block) is sent to OMC for the VU meters.
+// The float values are copied directly
 void audioIoPublishMeters(void) {
-	#pragma loop_count(92)
-	for (int i_ch = 0; i_ch < 92; i_ch++)
-	{
-		int tap = (i_ch < 40 ) ? TAP_PRE_EQ : TAP_POST_FADER; // TODO: needs to be refined
-		memcpy(&spiCommData[SPI_DATA_VU_DATA_STARTINDEX + i_ch], &audioBuffer[tap][DSP_BUF_IDX_DSPCHANNEL + i_ch][0], sizeof(float));
+	float pm* vu = &spiCommData[SPI_DATA_VU_DATA_STARTINDEX];
+
+	for (int i_ch = 0; i_ch < (DSP_BUF_CHANNELS - 1); i_ch++) {
+		vu[i_ch] = audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
 	}
 }

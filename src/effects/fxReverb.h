@@ -43,10 +43,8 @@
 #endif
 #define FX_REVERB_BUFFER_SIZE 		((SAMPLERATE_MAX * FX_REVERB_DELAY_MS_MAX) / 1000)
 
-// the startup-phase (6000 blocks) has to overwrite the longest feedback-line (< 2 * FX_REVERB_BUFFER_SIZE) completely
-#if ((2 * FX_REVERB_BUFFER_SIZE) / SAMPLES_IN_BUFFER) >= 6000
-	#error startup-phase of fxReverb is too short for this FX_REVERB_DELAY_MS_MAX
-#endif
+// Note: the startup-phase in process() clears the complete external memory of the effect
+// (1024 words per block) before the effect starts, independent of SAMPLES_IN_BUFFER.
 
 // some hadamard-scalings for common channel-count
 // FX_REVERB_HADAMARD_SCALING = sqrtf(1.0f / FX_REVERB_INT_CHAN)
@@ -92,9 +90,6 @@ class fxReverb : public fx {
         fxType getType() { return FX_REVERB; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         void calcDiffusors(float roomSizeMs);
         void calcFeedbackDelays(float delaySamplesBase);
 

@@ -75,6 +75,11 @@
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
+// the I2S ring buffer must hold one block plus the safety margin of 8 frames (+ rounding)
+#if (SAMPLES_IN_BUFFER + 16) > I2S_RING_FRAMES
+#error "I2S_RING_FRAMES is too small for SAMPLES_IN_BUFFER"
+#endif
+
 volatile int audioReady = 0;
 volatile int audioProcessing = 0;
 volatile uint32_t audioGlitchCounter = 0;
@@ -86,7 +91,45 @@ float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER]; // audioBuffer[TAPPOINT][C
 // each individual effect has full control of its memory area and can create smaller sub-arrays within this memory-area
 //float am fxDelayLine[8][2][SDRAM_AUDIO_SIZE_BYTE / (8 * 2 * 4)]; // 8 FX-Slots, 2 Channels, 229000 samples = 4.77 seconds
 
-float time = 0;
+// Sine oscillators for the two oscillator channels.
+// Instead of calling sin() for every sample, a "phasor" (cos, sin) is rotated by the
+// phase increment of one sample: a complex multiplication needs only 4 multiplications.
+typedef struct {
+	float re;		// cos(phase)
+	float im;		// sin(phase) = output
+	float stepRe;	// cos(2*pi*f/fs)
+	float stepIm;	// sin(2*pi*f/fs)
+	float freq;		// frequency the step was calculated for
+} sOscillator;
+
+static sOscillator oscillator[2];
+
+static void oscillatorProcess(sOscillator* osc, float freq, float volume, float* out) {
+	if (freq != osc->freq) {
+		// recalculate the phase increment only when the frequency changes
+		float w = 2.0f * M_PI * freq / dsp.samplerate;
+		osc->stepRe = cosf(w);
+		osc->stepIm = sinf(w);
+		osc->freq = freq;
+	}
+
+	float re = osc->re;
+	float im = osc->im;
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		// rotate the phasor by one sample
+		float reNew = re * osc->stepRe - im * osc->stepIm;
+		im = re * osc->stepIm + im * osc->stepRe;
+		re = reNew;
+		out[s] = im * volume;
+	}
+
+	// rounding errors would slowly change the amplitude: keep |phasor| = 1
+	// (first-order approximation of 1/sqrt(re^2 + im^2), which is close to 1)
+	float norm = 1.5f - 0.5f * (re * re + im * im);
+	osc->re = re * norm;
+	osc->im = im * norm;
+}
 
 // definitions for effect-rack
 #if (USE_SPECIAL_UPMIXER == 0)
@@ -131,6 +174,9 @@ void audioInit(void) {
 			rtaInit();
 		#endif
 
+		oscillator[0].re = 1.0f; // phase 0
+		oscillator[1].re = 1.0f;
+
 		dsp.oscillatorFreq[0] = 500;
 		dsp.oscillatorFreq[1] = 1000;
 		dsp.oscillatorVolume[0] = 0.5f * 2147483647.0f; // 50% ~ -20dBfs
@@ -163,17 +209,7 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 			fxSlots[fxSlot] = 0;
 		}
 
-		// we have two special effects, that cannot be used twice in the system
-		// the reverb takes to much resources and the matrix-upmixer uses the four surround-output-channels
-		if (newFxId == FX_REVERB) {
-			// check if we are already using a reverb. If yes, return without installing effect
-			for (int i = 0; i < 8; i++) {
-				if ((fxSlots[i] != NULL) && (fxSlots[i]->getType() == FX_REVERB)) {
-					// at the moment only one installed reverb is allowed
-					return;
-				}
-			}
-		}
+		// the matrix-upmixer uses the four surround-output-channels exclusively and can be instantiated only once
 		if (newFxId == FX_UPMIXER) {
 			// check if we are already using a surround-upmixer. If yes, return without installing effect
 			for (int i = 0; i < 8; i++) {
@@ -276,25 +312,38 @@ void audioProcessData(void) {
 	// |____/ \__,_|\__\__,_| |___|_| |_| .__/ \__,_|\__|
 	//                                  |_|
 	// copy interleaved DMA input-buffer into channel buffers
-	int tdmOffset = 0;
+	// (the TDM words from DSP1 contain float bit patterns: no conversion)
+	// One TDM8 block is frame interleaved: ch0..ch7 of sample 0, ch0..ch7 of sample 1, ...
+	// Eight destination pointers read every TDM frame once (low loop overhead).
 	#pragma loop_count(TDM_INPUTS)
 	for (int i_tdm = 0; i_tdm < TDM_INPUTS; i_tdm++) {
-		int rxBase = (BUFFER_COUNT * BUFFER_SIZE * i_tdm) + audioBufferOffset;
+		const float* src = (const float*)&audioRxBuf[(BUFFER_COUNT * BUFFER_SIZE * i_tdm) + audioBufferOffset];
+		float* d0 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 0][0];
+		float* d1 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 1][0];
+		float* d2 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 2][0];
+		float* d3 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 3][0];
+		float* d4 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 4][0];
+		float* d5 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 5][0];
+		float* d6 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 6][0];
+		float* d7 = &audioBuffer[TAP_INPUT][i_tdm * CHANNELS_PER_TDM + 7][0];
 
-		#pragma loop_count(CHANNELS_PER_TDM)
-		for (int i_ch = 0; i_ch < CHANNELS_PER_TDM; i_ch++) {
-			float* dst = &audioBuffer[TAP_INPUT][tdmOffset + i_ch][0];
-
-			#pragma loop_count(SAMPLES_IN_BUFFER)
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				dst[s] = *(float*)&audioRxBuf[rxBase + s * CHANNELS_PER_TDM + i_ch];
-			}
+		#pragma loop_count(SAMPLES_IN_BUFFER)
+		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+			d0[s] = src[0];
+			d1[s] = src[1];
+			d2[s] = src[2];
+			d3[s] = src[3];
+			d4[s] = src[4];
+			d5[s] = src[5];
+			d6[s] = src[6];
+			d7[s] = src[7];
+			src += CHANNELS_PER_TDM; // next TDM frame = next sample
 		}
-
-		tdmOffset += CHANNELS_PER_TDM;
 	}
 
 	// copy interleaved DMA input-buffer from i.MX253 input channel buffers
+	// The I2S stream is read relative to the current DMA position: round it to 8 frames
+	// and read the SAMPLES_IN_BUFFER frames that end 8 frames before it (safety margin).
 	int i2sWrite = audioIoLinuxRxFrame(); // frame the DMA writes next
 	int i2sFrame = ((i2sWrite + 4) & ~7) - SAMPLES_IN_BUFFER - 8;
 	#pragma loop_count(2)
@@ -303,7 +352,7 @@ void audioProcessData(void) {
 
 		#pragma loop_count(SAMPLES_IN_BUFFER)
 		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			int frame = (i2sFrame + s) & (2 * SAMPLES_IN_BUFFER - 1);
+			int frame = (i2sFrame + s) & (I2S_RING_FRAMES - 1);
 			dst[s] = (float)(*(int*)&audioLinuxRxBuf[frame * 2 + i_ch]);
 		}
 	}
@@ -344,18 +393,9 @@ void audioProcessData(void) {
 			rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
 		#endif
 
-		// create sinewave-audio on both oscillator-channels (takes around ~3% DSP Load)
-		#pragma loop_count(SAMPLES_IN_BUFFER)
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			time += (1.0f / 48000.0f); // add 20.83us
-			if (time >= 2.0833333f) {
-				time -= 2.0833333f; // wrap around every 100000 samples = ~2 seconds
-			}
-
-			// create sinewaves
-			audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT][s] = sin(2.0f * M_PI * dsp.oscillatorFreq[0] * time) * dsp.oscillatorVolume[0];
-			audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_RIGHT][s] = sin(2.0f * M_PI * dsp.oscillatorFreq[1] * time) * dsp.oscillatorVolume[1];
-		}
+		// create sinewave-audio on both oscillator-channels (rotating phasor, no sin() per sample)
+		oscillatorProcess(&oscillator[0], dsp.oscillatorFreq[0], dsp.oscillatorVolume[0], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT][0]);
+		oscillatorProcess(&oscillator[1], dsp.oscillatorFreq[1], dsp.oscillatorVolume[1], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_RIGHT][0]);
 	#endif
 
 
@@ -369,23 +409,31 @@ void audioProcessData(void) {
 	//  | |_| | |_| | |_| |_) | |_| | |_
 	//   \___/ \__,_|\__| .__/ \__,_|\__|
 	//                  |_|
-	// copy channel buffers to interleaved output-buffer
-	tdmOffset = 0;
+	// copy channel buffers to interleaved output-buffer (float bit patterns for DSP1)
 	#pragma loop_count(TDM_INPUTS)
 	for (int i_tdm = 0; i_tdm < TDM_INPUTS; i_tdm++) {
-		int txBase = (BUFFER_COUNT * BUFFER_SIZE * i_tdm) + audioBufferOffset;
+		float* dst = (float*)&audioTxBuf[(BUFFER_COUNT * BUFFER_SIZE * i_tdm) + audioBufferOffset];
+		const float* s0 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 0][0];
+		const float* s1 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 1][0];
+		const float* s2 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 2][0];
+		const float* s3 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 3][0];
+		const float* s4 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 4][0];
+		const float* s5 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 5][0];
+		const float* s6 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 6][0];
+		const float* s7 = &audioBuffer[TAP_OUTPUT][i_tdm * CHANNELS_PER_TDM + 7][0];
 
-		#pragma loop_count(CHANNELS_PER_TDM)
-		for (int i_ch = 0; i_ch < CHANNELS_PER_TDM; i_ch++) {
-			float* src = &audioBuffer[TAP_OUTPUT][tdmOffset + i_ch][0];
-
-			#pragma loop_count(SAMPLES_IN_BUFFER)
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				*(float*)&audioTxBuf[txBase + s * CHANNELS_PER_TDM + i_ch] = src[s];
-			}
+		#pragma loop_count(SAMPLES_IN_BUFFER)
+		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+			dst[0] = s0[s];
+			dst[1] = s1[s];
+			dst[2] = s2[s];
+			dst[3] = s3[s];
+			dst[4] = s4[s];
+			dst[5] = s5[s];
+			dst[6] = s6[s];
+			dst[7] = s7[s];
+			dst += CHANNELS_PER_TDM;
 		}
-
-		tdmOffset += CHANNELS_PER_TDM;
 	}
 
 

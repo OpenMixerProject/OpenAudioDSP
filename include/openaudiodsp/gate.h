@@ -4,13 +4,18 @@
 
 #include <stdbool.h>
 
-#define OPENAUDIODSP_GATE_BLOCK_SAMPLES 16
+#include "openaudiodsp/block_size.h"
+
+#define OPENAUDIODSP_GATE_BLOCK_SAMPLES OPENAUDIODSP_BLOCK_SAMPLES
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Existing control values; threshold is linear in the input sample scale.
+/* Existing control values; threshold is linear in the input sample scale
+ * (non-negative amplitude). The detector compares the mean power of the block
+ * with threshold^2, which is the same decision as RMS < threshold but needs no
+ * square root.
  * gainmin is retained for control compatibility but is not used by this gate.
  * hold_ticks is converted to int on attack and counts blocks, not samples. */
 typedef struct {

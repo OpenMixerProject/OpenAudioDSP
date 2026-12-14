@@ -93,10 +93,10 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	_bufIn[1] = bufIn[1]; // input right
 	_bufOut[0] = bufOut[0]; // left
 	_bufOut[1] = bufOut[1]; // right
-	_bufOut[2] = bufOut[2]; // center
-	_bufOut[3] = bufOut[3]; // back-left
-	_bufOut[4] = bufOut[4]; // back-right
-	_bufOut[5] = bufOut[5]; // LFE
+	_bufSurroundOut[0] = bufOut[2]; // center
+	_bufSurroundOut[1] = bufOut[3]; // back-left
+	_bufSurroundOut[2] = bufOut[4]; // back-right
+	_bufSurroundOut[3] = bufOut[5]; // LFE
 
 	// alle SDRAM-Puffer liegen lueckenlos hintereinander ab _extMem
 	_extMem = (float*)(_memoryAddress);
@@ -277,10 +277,10 @@ void fxUpmixer::process() {
 	float* __restrict inR  = _bufIn[1];
 	float* __restrict outL = _bufOut[0];
 	float* __restrict outR = _bufOut[1];
-	float* __restrict outC = _bufOut[2];
-	float* __restrict outSL = _bufOut[3];
-	float* __restrict outSR = _bufOut[4];
-	float* __restrict outLFE = _bufOut[5];
+	float* __restrict outC = _bufSurroundOut[0];
+	float* __restrict outSL = _bufSurroundOut[1];
+	float* __restrict outSR = _bufSurroundOut[2];
+	float* __restrict outLFE = _bufSurroundOut[3];
 
 	// 1) Steuerung: Ziel-Koeffizienten aus der Analyse der bisherigen Bloecke
 	for (int b = 0; b < NB; b++) {

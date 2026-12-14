@@ -148,7 +148,7 @@ int main() {
 			cyclesTotal = cyclesAudio + cyclesMain;
 			CYCLES_RESET(systemStats);
 
-			spiTimeoutCounter++; // will be incremented every 333 microseconds
+			spiTimeoutCounter++; // incremented every block (167 us for 8 samples, 333 us for 16 samples)
 		}
 
 		// check for new SPI-data to process
@@ -165,8 +165,7 @@ int main() {
 		}
 
 		// check if we have received some data over SPI within the last 250ms
-		// we are receiving audio every 333 microseconds. 750 * 0.333us = 250ms
-		if (spiTimeoutCounter >= 750) {
+		if (spiTimeoutCounter >= SPI_TIMEOUT_BLOCKS) {
 			// we ran into a SPI-timeout -> reset SPI system
 			spiCoreRxBegin();
 

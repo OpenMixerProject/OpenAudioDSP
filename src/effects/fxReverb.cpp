@@ -262,11 +262,6 @@ fxReverb::fxReverb(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 
 fxReverb::~fxReverb() {
     // destructor
-	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		_bufOut[0][s] = 0;
-		_bufOut[1][s] = 0;
-	}
 }
 
 #if FX_REVERB_SET_PARAMETERS == 1

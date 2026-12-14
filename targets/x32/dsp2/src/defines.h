@@ -4,57 +4,19 @@
 // this is the "general-purpose"-configuration with most of the effect-plugins
 #define FX_USE_REVERB				1
 #define FX_USE_DYNAMICEQ			1
-#define FX_USE_DEFEEDBACK_LIGHT		1	// neural-network-based DeFeedback-Plugin using simple gate-approach
 #define FX_USE_MULTIBANDCOMPRESSOR	1
 #define FX_USE_OVERDRIVE			1
 #define FX_USE_GUITARAMP			1
-#define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
-
-// the following plugins are very demanding, so several of the above effects will be disabled when using one of them
 #define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
-#define FX_USE_DEFEEDBACK			0	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+#define FX_USE_DEFEEDBACK			1	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+
+// some lightweighted alternatives
+#define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
+#define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
 
 // special functions are for testing-purposes and will be removed in a future release
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
 #define USE_RTA						0
-
-
-// Enhanced DeFeeback-Plugin is very demanding, so we have to sacrify some other plugins
-#if FX_USE_DEFEEDBACK == 1
-	#undef FX_USE_DEFEEDBACK_LIGHT
-	#undef FX_USE_MULTIBANDCOMPRESSOR
-	#undef FX_USE_OVERDRIVE
-	#undef FX_USE_MATRIXUPMIXER
-
-	#define FX_USE_DEFEEDBACK_LIGHT		0
-	#define FX_USE_MULTIBANDCOMPRESSOR	0
-	#define FX_USE_OVERDRIVE			0
-	#define FX_USE_MATRIXUPMIXER		0
-#endif
-
-// Decorrelation-Upmixer is very demanding, so we have to sacrify some other plugins
-// and we will make sure, that MatrixUpmixer is disabled
-#if FX_USE_UPMIXER == 1
-	#undef FX_USE_MATRIXUPMIXER
-	#undef FX_USE_MULTIBANDCOMPRESSOR
-	#undef FX_USE_OVERDRIVE
-
-	#define FX_USE_MATRIXUPMIXER		0	// there can be only one
-	#define FX_USE_MULTIBANDCOMPRESSOR 	0
-	#define FX_USE_OVERDRIVE 			0
-#endif
-
-// user wants both demanding plugins -> disable more high-level plugins
-#if ((FX_USE_DEFEEDBACK == 1) && (FX_USE_UPMIXER == 1))
-	//#undef FX_USE_REVERB
-	#undef FX_USE_DYNAMICEQ
-	#undef FX_USE_GUITARAMP
-
-	//#define FX_USE_REVERB				0
-	#define FX_USE_DYNAMICEQ			0
-	#define FX_USE_GUITARAMP			0
-#endif
-
 
 // DSP2 receives 24 Audio-channels from DSP1
 // Channel 1-8		-> FX Sends 1-8
@@ -108,10 +70,20 @@
 #define MAX_CHAN_EQS			4
 #define CHANNELS_PER_TDM		8
 #define TDM_INPUTS				3
-#define SAMPLES_IN_BUFFER		16
+// Samples per channel and block: 8 (167 us @ 48 kHz) or 16 (333 us, previous setting).
+// DSP2 is independent of the block size of DSP1 (the TDM streams are continuous).
+#define SAMPLES_IN_BUFFER		8
 #define BUFFER_COUNT			2	// single-, double-, triple- or multi-buffering (e.g. for delay or other things)
 #define BUFFER_SIZE				(SAMPLES_IN_BUFFER * CHANNELS_PER_TDM)
-#define BUFFER_SIZE_I2S			(SAMPLES_IN_BUFFER * 2)
+// The I2S stream from the i.MX25 (Linux audio) is read via the current DMA position,
+// independent of the TDM blocks. Its ring buffer stays at 2 x 16 stereo frames for every
+// block size, so there is always a safety margin between DMA write and read position.
+#define I2S_FRAMES_PER_TCB		16
+#define BUFFER_SIZE_I2S			(I2S_FRAMES_PER_TCB * 2)	// words per TCB (stereo)
+#define I2S_RING_FRAMES			(BUFFER_COUNT * I2S_FRAMES_PER_TCB) // must be a power of two
+
+#define BLOCKS_PER_SECOND		(SAMPLERATE_MAX / SAMPLES_IN_BUFFER)
+#define SPI_TIMEOUT_BLOCKS		(BLOCKS_PER_SECOND / 4)	// 250 ms
 #define M_PI					3.1415926535897932384626433832795f
 #define M_HALF_PI           	1.57079632679490f
 #define INT32_TO_FLOAT_NORM		(1.0f / 2147483647.0f)

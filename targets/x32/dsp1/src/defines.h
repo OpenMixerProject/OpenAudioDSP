@@ -2,25 +2,43 @@
 #define DEFINES_H_
 
 #include "defines_settings.h"
-
-
+#include "openaudiodsp/block_size.h"
 
 // ------------------------------------------------------------------------------------
+// Debugging / profiling
 
 #define DO_CYCLE_COUNTS				   // enable cycle counter (and the DSP Load Indicator)
-#define DEBUG_COUNT_CYCLES_DETAIL 1    // adds ~300 cylces overhead
-
-#define DEBUG_DISABLE_EQMIXBUS	1
-#define DEBUG_DISABLE_EQMAIN	1
-
-
-#define ACTIVE_MIX_BUSSES		16	// 16 MixBusses are possible now
-
-#define USE_HIGHCUT				0
+#define DEBUG_COUNT_CYCLES_DETAIL 1    // fills cyclemap[] with the cycles of every processing stage (~300 cycles overhead)
 
 #define SRUDEBUG  					// Check SRU Routings for errors. Can be removed on final design
 
 // ------------------------------------------------------------------------------------
+// Feature set of the mixing engine
+//
+// Every feature below costs DSP cycles only when it is switched on via SPI
+// (the enable-flags are false after boot), except for a few memory copies.
+
+#define ACTIVE_MIX_BUSSES		16	// number of mix busses that are summed (max. MAX_MIXBUS)
+
+#define CHANNELS_WITH_LOWCUT	MAX_CHAN_FPGA		// 40: 32 input channels + 8 AUX channels
+#define MAX_CHAN_FULLFEATURED	32	// channels with gate + compressor: the 32 input channels (AUX channels have no dynamics)
+#define CHANNELS_WITH_4BD_EQ	(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)	// 48: input channels, AUX and FX returns use a 4-band PEQ
+#define EQ_4BD_BANDS			4
+
+// "Bus processing": 6-band PEQ + compressor for mix busses, matrices and the main bus.
+// 0 = busses are only summed and faded (as in the previous firmware)
+// 1 = full bus channel strip: sum -> 6-band EQ -> compressor -> fader
+#define BUS_PROCESSING			1
+#define EQ_6BD_BANDS			6
+#define BUS_INDEX_MIXBUS		0							// bus 0..15:  mix bus 1-16
+#define BUS_INDEX_MATRIX		(BUS_INDEX_MIXBUS + MAX_MIXBUS)	// bus 16..21: matrix 1-6
+#define BUS_INDEX_MAIN			(BUS_INDEX_MATRIX + MAX_MATRIX)	// bus 22..24: main left, right, sub
+#define CHANNELS_WITH_6BD_EQ	(MAX_MIXBUS + MAX_MATRIX + MAX_MAIN)	// 25 busses with 6-band EQ and compressor
+
+#define USE_HIGHCUT				0
+
+// ------------------------------------------------------------------------------------
+// Indices of the channels in audioBuffer[TAP][CHANNEL][SAMPLE] (same numbering as in OMC)
 
 #define DSP_BUF_IDX_OFF			0	// no audio
 #define DSP_BUF_IDX_DSPCHANNEL	1	// DSP-Channel 1-32
@@ -36,11 +54,15 @@
 #define DSP_BUF_IDX_MONLEFT		90	// Monitor Left
 #define DSP_BUF_IDX_MONRIGHT	91	// Monitor Right
 #define DSP_BUF_IDX_TALKBACK	92	// Talkback
+#define DSP_BUF_CHANNELS		93	// number of rows in audioBuffer[][]
+
+// ------------------------------------------------------------------------------------
+// SPI protocol (must match OMC)
 
 #define CYCLEMAP_SIZE			33
 #define SPI_DATA_CYCLE_MAP_STARTINDEX 5
-#define SPI_DATA_VU_DATA_STARTINDEX SPI_DATA_CYCLE_MAP_STARTINDEX + CYCLEMAP_SIZE
-#define SPI_DMA_COMMDATA_SIZE 3 + CYCLEMAP_SIZE + MAX_CHAN_FPGA + 3 + 100
+#define SPI_DATA_VU_DATA_STARTINDEX (SPI_DATA_CYCLE_MAP_STARTINDEX + CYCLEMAP_SIZE)
+#define SPI_DMA_COMMDATA_SIZE	(3 + CYCLEMAP_SIZE + MAX_CHAN_FPGA + 3 + 100)
 
 #define SDRAM_START  			0x04000000	// start address of SDRAM on Bank1 (nMS1)
 #define SDRAM_AUDIO_START  		0x04200000	// start address of audio-data in SDRAM on Bank1 (nMS1)
@@ -56,20 +78,19 @@
 #define MAX_MAIN				3	// internal Mainbus-Channels
 #define MAX_MONITOR				3	// internal Monitor-Channels
 
-#define CHANNELS_WITH_4BD_EQ	(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MAIN)	// consecutive channels that are using a 4-band PEQ
-#define EQ_4BD_BANDS			4
-#define CHANNELS_WITH_6BD_EQ	(MAX_MIXBUS + MAX_MAIN)
-#define EQ_6BD_BANDS			6
-#define MAX_CHAN_FULLFEATURED	40	// depending on the overall load not all channels can be full-featured (gate + dynamics)
-#define MAX_CHAN_REDUCED		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN - MAX_CHAN_FULLFEATURED)	// depending on the overall load not all channels can be full-featured (gate + dynamics)
+#define CHANNELS_WITH_FADER		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)	// 48 channels with fader (and sends to the mix busses)
+#define MAIN_SEND_SOURCES		(CHANNELS_WITH_FADER + MAX_MIXBUS)	// 64 sources that are summed to main L/R/Sub
 
 #define CHANNELS_PER_TDM		8
 #define TDM_INPUTS_FPGA			(MAX_CHAN_FPGA / CHANNELS_PER_TDM)
 #define TDM_INPUTS_DSP2			3
 #define TDM_INPUTS				(TDM_INPUTS_FPGA + TDM_INPUTS_DSP2)
-#define SAMPLES_IN_BUFFER		16
+
+// Block size: set it in include/openaudiodsp/block_size.h (8 or 16 samples).
+// This keeps the target and all processing kernels on the same value.
+#define SAMPLES_IN_BUFFER		OPENAUDIODSP_BLOCK_SAMPLES
 #define BUFFER_COUNT			2	// single-, double-, triple- or multi-buffering (e.g. for delay or other things)
-#define BUFFER_SIZE				SAMPLES_IN_BUFFER * CHANNELS_PER_TDM
+#define BUFFER_SIZE				(SAMPLES_IN_BUFFER * CHANNELS_PER_TDM)
 #define M_PI					3.1415926535897932384626433832795f
 #define FLOAT_NORM_TO_INT32		2147483647.0f
 #define INT32_TO_FLOAT_NORM		(1.0f / 2147483647.0f)
@@ -82,8 +103,21 @@
 #define SAMPLERATE_MAX			48000
 #define	DELAYLINE_LENGTH_MS		500 // 500ms
 #define SAMPLES_IN_DELAYLINE	((SAMPLERATE_MAX * DELAYLINE_LENGTH_MS) / 1000)
+#define MAX_DELAY_SAMPLES		(SAMPLES_IN_DELAYLINE - SAMPLES_IN_BUFFER)	// largest delay that fits into the delay line
 
-#define audioVolumeSmootherCoeff 0.01f // (30.0f / (48kHz/16 Samples)) = 0.01f
+#if (SAMPLES_IN_DELAYLINE % SAMPLES_IN_BUFFER) != 0
+#error "The delay line length must be a multiple of the block size (a block is then never split when written)"
+#endif
+
+// blocks per second, e.g. 3000 for 16 samples or 6000 for 8 samples @ 48 kHz
+#define BLOCKS_PER_SECOND		(SAMPLERATE_MAX / SAMPLES_IN_BUFFER)
+// reset the SPI receiver if no data was received within 250 ms
+#define SPI_TIMEOUT_BLOCKS		(BLOCKS_PER_SECOND / 4)
+
+// Fader smoothing: first-order lowpass that is updated once per block.
+// Time constant of 1600 samples (33 ms @ 48 kHz), independent of the block size.
+#define VOLUME_SMOOTHING_SAMPLES	1600.0f
+#define audioVolumeSmootherCoeff	((float)SAMPLES_IN_BUFFER / VOLUME_SMOOTHING_SAMPLES) // 0.01 for 16 samples
 
 #define em						section("seg_ext_data")		// pm = ProgramMemory, dm = DataMemory, em = ExternalMemory
 

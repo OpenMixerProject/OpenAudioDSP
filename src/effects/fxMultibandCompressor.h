@@ -64,9 +64,6 @@ class fxMultibandCompressor : public fx {
         fxType getType() { return FX_MULTIBANDCOMPRESSOR; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         bool _dualMono;
 
         float _hiBuf[2][SAMPLES_IN_BUFFER];		// high-pass-chain of the crossover-tree

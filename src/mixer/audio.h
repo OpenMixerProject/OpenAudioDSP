@@ -7,12 +7,8 @@ extern volatile bool audioReady;
 extern volatile bool audioProcess;
 extern volatile bool audioGlitchDetected;
 
-extern float audioBuffer[5][1 + MAX_CHAN_FPGA + MAX_CHAN_DSP2 + MAX_MIXBUS + MAX_MAIN + MAX_MATRIX + MAX_MONITOR][SAMPLES_IN_BUFFER];
-
-#if DEBUG_DISABLE_DELAYLINE == 0
-	extern int delayLineTailOffsetInput[MAX_CHAN_FPGA]; // offset = (delayMs * sampleRate / 1000)
-	extern int delayLineTailOffsetOutput[MAX_CHAN_FPGA]; // offset = (delayMs * sampleRate / 1000)
-#endif
+// all audio of one block: audioBuffer[TAPPOINT][CHANNEL][SAMPLE] (channel numbering: DSP_BUF_IDX_xxx)
+extern float audioBuffer[TAP_COUNT][DSP_BUF_CHANNELS][SAMPLES_IN_BUFFER];
 
 // function prototypes
 void audioInit(void);

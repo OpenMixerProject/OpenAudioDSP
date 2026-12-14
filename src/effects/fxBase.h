@@ -33,6 +33,8 @@ class fx {
 		int _channelMode;
 		int _memoryAddress;
 		float _sampleRate;
+        float* __restrict _bufIn[2];
+        float* __restrict _bufOut[2];
 		//void clearMemory();
 };
 
