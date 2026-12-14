@@ -63,9 +63,9 @@ void rtaInit() {
 
 void rtaProcess(float* __restrict inBuf) {
 	memcpy(&fft_input[head], &inBuf[0], SAMPLES_IN_BUFFER * sizeof(float));
-	head += 16;
+	head += SAMPLES_IN_BUFFER;
 
-	// 16 samples every 333 microseconds -> 1024 samples -> every 21ms the FFT will be calculated
+	// RTA_FFT_SIZE (1024) samples -> every 21ms the FFT will be calculated
 	if (head >= RTA_FFT_SIZE) {
 		// apply hann-window
 		vecvmltf(&fft_input[0], &rtaHannWindow[0], &fft_input[0], RTA_FFT_SIZE);

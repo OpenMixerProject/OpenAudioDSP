@@ -36,14 +36,14 @@ float dbToLinear(float dB) {
 float calcRMS(const float* __restrict src) {
     float sumOfSquares = 0.0f;
 
-    #pragma loop_count(16, 16, 16)
+    #pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
     #pragma vector_for
-    for (int s = 0; s < 16; s++) {
+    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
         float sample = src[s];
         sumOfSquares += sample * sample;
     }
 
-    float meanSquare = sumOfSquares * 0.0625f;
+    float meanSquare = sumOfSquares * (1.0f / SAMPLES_IN_BUFFER);
 
     return sqrtf(meanSquare);
 }
@@ -68,19 +68,19 @@ void fxSetPeqCoeffs(int channel, int index, float coeffs[]) {
 			// odd section index
 			sectionIndex += 1;
 		}
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 0] = coeffs[0]; // a0 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 2] = coeffs[1]; // a1 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 4] = coeffs[2]; // a2 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 6] = -coeffs[3]; // -b1 (poles)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 8] = -coeffs[4]; // -b2 (poles)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 0] = coeffs[0]; // a0 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 2] = coeffs[1]; // a1 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 4] = coeffs[2]; // a2 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 6] = -coeffs[3]; // -b1 (poles)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 8] = -coeffs[4]; // -b2 (poles)
 	}else{
 		// last section: store without interleaving
 		int sectionIndex = (EQ_4BD_BANDS - 1) * 5;
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 0] = coeffs[0]; // a0 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 1] = coeffs[1]; // a1 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 2] = coeffs[2]; // a2 (zeros)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 3] = -coeffs[3]; // -b1 (poles)
-		dsp.peqCoeffs_4BD_EQ[channel][sectionIndex + 4] = -coeffs[4]; // -b2 (poles)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 0] = coeffs[0]; // a0 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 1] = coeffs[1]; // a1 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 2] = coeffs[2]; // a2 (zeros)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 3] = -coeffs[3]; // -b1 (poles)
+		peqCoeffs_4BD_EQ[channel][sectionIndex + 4] = -coeffs[4]; // -b2 (poles)
 	}
 }
 

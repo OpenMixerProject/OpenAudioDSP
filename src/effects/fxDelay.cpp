@@ -65,11 +65,6 @@ fxDelay::fxDelay(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) :
 
 fxDelay::~fxDelay() {
     // destructor
-	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		_bufOut[0][s] = 0;
-		_bufOut[1][s] = 0;
-	}
 }
 
 // human-friendly parameter-settings, but more expensive for the DSP

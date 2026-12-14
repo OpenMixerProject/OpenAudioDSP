@@ -127,8 +127,7 @@ class fxUpmixer : public fx {
         void process();
         void computeTargets(float* t, float covLL, float covRR, float covLR, float coefCur[]);
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[6];
+        float* __restrict _bufSurroundOut[4];
 
         float* apBufL0;
 		float* apBufL1;

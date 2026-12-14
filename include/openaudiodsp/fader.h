@@ -2,7 +2,9 @@
 #ifndef OPENAUDIODSP_FADER_H
 #define OPENAUDIODSP_FADER_H
 
-#define OPENAUDIODSP_FADER_BLOCK_SAMPLES 16
+#include "openaudiodsp/block_size.h"
+
+#define OPENAUDIODSP_FADER_BLOCK_SAMPLES OPENAUDIODSP_BLOCK_SAMPLES
 
 #ifdef __cplusplus
 extern "C" {

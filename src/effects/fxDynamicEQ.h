@@ -38,9 +38,6 @@ class fxDynamicEQ : public fx {
         fxType getType() { return FX_DEQ; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         sDynamicEQ _deq[FX_DYNAMICEQ_BANDS];
         float _biquadStates[2][2 * FX_DYNAMICEQ_BANDS];	// states for left/right-signal
         float _ctrlBuf[SAMPLES_IN_BUFFER];				// scratch-buffer for the filtered control-signal

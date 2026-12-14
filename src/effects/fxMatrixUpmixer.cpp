@@ -47,10 +47,10 @@ fxMatrixUpmixer::fxMatrixUpmixer(int fxSlot, float* bufIn[], float* bufOut[], in
 	_bufIn[1] = bufIn[1]; // input right
 	_bufOut[0] = bufOut[0]; // left
 	_bufOut[1] = bufOut[1]; // right
-	_bufOut[2] = bufOut[2]; // center
-	_bufOut[3] = bufOut[3]; // back-left
-	_bufOut[4] = bufOut[4]; // back-right
-	_bufOut[5] = bufOut[5]; // LFE
+	_bufSurroundOut[0] = bufOut[2]; // center
+	_bufSurroundOut[1] = bufOut[3]; // back-left
+	_bufSurroundOut[2] = bufOut[4]; // back-right
+	_bufSurroundOut[3] = bufOut[5]; // LFE
 
 	// calculate the maximum amount of space we need in the external RAM for the maximum samplerate we are supporting
 	_delayLineLengthMaxMs = 25;
@@ -76,6 +76,15 @@ fxMatrixUpmixer::fxMatrixUpmixer(int fxSlot, float* bufIn[], float* bufOut[], in
 
 fxMatrixUpmixer::~fxMatrixUpmixer() {
     // destructor
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] = 0;
+		_bufOut[1][s] = 0;
+		_bufSurroundOut[0][s] = 0;
+		_bufSurroundOut[1][s] = 0;
+		_bufSurroundOut[2][s] = 0;
+		_bufSurroundOut[3][s] = 0;
+	}
 }
 
 void fxMatrixUpmixer::rxData(float data[], int len) {
@@ -86,8 +95,8 @@ void fxMatrixUpmixer::process() {
 	// channel center
 	// =========================================================
 	// C = (Lin + Rin) / 2
-	vecvaddf(_bufIn[0], _bufIn[1], _bufOut[2], SAMPLES_IN_BUFFER);
-	vecsmltf(_bufOut[2], 0.5f, _bufOut[2], SAMPLES_IN_BUFFER);
+	vecvaddf(_bufIn[0], _bufIn[1], _bufSurroundOut[0], SAMPLES_IN_BUFFER);
+	vecsmltf(_bufSurroundOut[0], 0.5f, _bufSurroundOut[0], SAMPLES_IN_BUFFER);
 
 
 
@@ -96,7 +105,7 @@ void fxMatrixUpmixer::process() {
 	// channels left and right
 	// =========================================================
 	// first calculate C / 2
-	vecsmltf(_bufOut[2], 0.5f, &_bufTemp[0], SAMPLES_IN_BUFFER);
+	vecsmltf(_bufSurroundOut[0], 0.5f, &_bufTemp[0], SAMPLES_IN_BUFFER);
 	// L = Lin - (C / 2)
 	vecvsubf(_bufIn[0], &_bufTemp[0], _bufOut[0], SAMPLES_IN_BUFFER);
 	// R = Rin - (C / 2)
@@ -141,9 +150,9 @@ void fxMatrixUpmixer::process() {
 	}
 
 	// sL = surround_signal
-	memcpy(_bufOut[3], &_bufTemp[0], SAMPLES_IN_BUFFER);
+	memcpy(_bufSurroundOut[1], &_bufTemp[0], SAMPLES_IN_BUFFER);
 	// sR = -surround_signal
-	vecsmltf(&_bufTemp[0], -1.0f, _bufOut[4], SAMPLES_IN_BUFFER);
+	vecsmltf(&_bufTemp[0], -1.0f, _bufSurroundOut[2], SAMPLES_IN_BUFFER);
 
 
 
@@ -156,8 +165,8 @@ void fxMatrixUpmixer::process() {
 	// Single-Pole LowPass: output = zoutput + coeff * (input - zoutput)
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		_bufOut[5][s] = _lowPassSubState + _lowPassSubCoeff * (_bufOut[2][s] - _lowPassSubState);
-		_lowPassSubState = _bufOut[5][s];
+		_bufSurroundOut[3][s] = _lowPassSubState + _lowPassSubCoeff * (_bufSurroundOut[0][s] - _lowPassSubState);
+		_lowPassSubState = _bufSurroundOut[3][s];
 	}
 }
 

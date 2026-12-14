@@ -36,7 +36,13 @@ fx::fx(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) {
 	_sampleRate = 48000.0f;
 }
 
-fx::~fx() { }
+fx::~fx() {
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] = 0;
+		_bufOut[1][s] = 0;
+	}
+}
 
 void fx::setSampleRate(float sampleRate) {
 	_sampleRate = sampleRate;

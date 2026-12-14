@@ -27,7 +27,7 @@
 #define DFB_NC                (DFB_N / 2)             // complex FFT-length (real-FFT via packing)
 #define DFB_NC_LOG2           (DFB_FFT_LOG2 - 1)
 #define DFB_NBINS             (DFB_N / 2 + 1)
-#define DFB_HOP_BLOCKS        32                      // 32 blocks x 16 samples = 512 samples hop (50% overlap)
+#define DFB_HOP_BLOCKS        (512 / SAMPLES_IN_BUFFER) // 512 samples hop (50% overlap), e.g. 32 blocks x 16 samples
 
 #define DFB_MAX_NOTCHES       8                       // number of notch-filters
 #define DFB_MAX_TRACKS        8                       // number of simultaneously tracked spectral peaks
@@ -46,16 +46,16 @@
 #define DFB_VERIFY_FRAMES     16                      // frames (170ms) after setting a notch until it is verified
 #define DFB_STRIKE_MEM        4                       // memory of notches released by the verification
 #define DFB_STRIKE_FRAMES     280                     // 3s: a second detection within this time is trusted
-#define DFB_FAST_RELEASE_DB_BLOCK 0.05f               // 150dB/s for notches that failed the verification
+#define DFB_FAST_RELEASE_DB_BLOCK (150.0f * SAMPLES_IN_BUFFER / SAMPLERATE_MAX) // 150dB/s for notches that failed the verification
 #define DFB_INITIAL_DEPTH_DB  -6.0f                   // depth of a new notch
 #define DFB_DEPTH_STEP_DB     -3.0f                   // additional depth if howling persists
-#define DFB_ATTACK_DB_BLOCK   0.25f                   // 0.25dB/block = 750dB/s
+#define DFB_ATTACK_DB_BLOCK   (750.0f * SAMPLES_IN_BUFFER / SAMPLERATE_MAX) // 750dB/s (0.25dB per block of 16 samples)
 #define DFB_COEFF_STEP_DB     0.25f                   // recalc coefficients only on this change
 #define DFB_MAX_COEFF_UPDATES 2                       // limit coefficient-updates per block (CPU-limit)
 
 #define DFB_SAFETY_DB         -6.0f                   // broadband reduction if notches are not enough
-#define DFB_SAFETY_HOLD_BLOCKS 3000                   // 1s
-#define DFB_SAFETY_RELEASE_DB_BLOCK 0.002f            // 6dB/s
+#define DFB_SAFETY_HOLD_BLOCKS (SAMPLERATE_MAX / SAMPLES_IN_BUFFER) // 1s
+#define DFB_SAFETY_RELEASE_DB_BLOCK (6.0f * SAMPLES_IN_BUFFER / SAMPLERATE_MAX) // 6dB/s
 
 #define DFB_NUM_FEATURES      13
 #define DFB_NN_HIDDEN         8
@@ -128,8 +128,6 @@ class fxDeFeedback : public fx {
         	bool matched;
         };
 
-        float* _bufIn[2];
-        float* _bufOut[2];
         bool _stereo;               // true: both channels are filtered (stereo-linked), false: mono (left -> both)
 
         // analysis

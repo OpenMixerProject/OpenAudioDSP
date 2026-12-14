@@ -58,24 +58,7 @@ void openx32Init(void)
 	// other samplerates up to 192kHz are possible with AD and DA converters
 	dsp_settings.samplerate = 48000;
 
-	// initialize states
-	for (int ch = 0; ch < MAX_CHAN_FULLFEATURED; ch++) {
-
-		dsp_settings.trim_pu[ch] = 1.0f;
-
-		dsp.lowcutEnable[ch] = false;
-		dsp.dspChannelGate[ch].value_enable = false;
-		dsp.gateState[ch].envelope = 1.0f;
-
-		dsp.compressorEnable[ch] = false;
-		dsp.compressorState[ch].envelope = 1.0f;
-		dsp.compressorState[ch].holdTimer = 0;
-	}
-
-	for(int ch = 0; ch < CHANNELS_WITH_4BD_EQ; ch++)
-	{
-		dsp.eqActive[ch] = false;
-	}
+	// the states of the audio processing (gates, compressors, EQs, routing) are initialized in audioInit()
 }
 
 // ISR is called once on first falling edge of FrameSync
@@ -112,23 +95,29 @@ int main()
 	// turn-off LED
 	sysreg_bit_set(sysreg_FLAGS, FLG7);
 
-	cyclemap[0] = 0; // cycles in audioProcessData()
-	cyclemap[1] = 0; // DataInput
-	cyclemap[2] = 0; // InputDelay/Routing
-	cyclemap[3] = 0; // Lowcut
-	cyclemap[4] = 0; // Noisegate
-	cyclemap[5] = 0; // EQ
-	cyclemap[6] = 0; // Dynamics
-	cyclemap[7] = 0; // Channel/Fader
-	cyclemap[8] = 0; // Mixbus
-	cyclemap[9] = 0; // Main-Out
-	cyclemap[10] = 0; // EQMain
-	cyclemap[11] = 0; // Main Volume
-	cyclemap[12] = 0; // Matrix
-	cyclemap[13] = 0; // Monitor
-	cyclemap[14] = 0; // Routing/OutputDelay
-	cyclemap[15] = 0; // copy VU-Data
-
+	// cyclemap[] is sent to OMC via SPI (see audio.c for the processing stages)
+	// cyclemap[0]  = cycles in audioProcessData()
+	// cyclemap[1]  = DataInput (receive TDM)
+	// cyclemap[2]  = InputDelay/Routing
+	// cyclemap[3]  = Lowcut
+	// cyclemap[4]  = Noisegate
+	// cyclemap[5]  = EQ
+	// cyclemap[6]  = Dynamics
+	// cyclemap[7]  = Channel/Fader
+	// cyclemap[8]  = Mixbus (= [18] + [19])
+	// cyclemap[9]  = Main-Out (sum)
+	// cyclemap[10] = EQMain (main bus strip: EQ, dynamics and main volume)
+	// cyclemap[11] = unused (main volume is part of [10])
+	// cyclemap[12] = Matrix (sum and bus strip)
+	// cyclemap[13] = Monitor
+	// cyclemap[14] = Routing/OutputDelay (transmit TDM)
+	// cyclemap[15] = copy VU-Data
+	// cyclemap[18] = Mixbus: sum of the channels ("acc channels" in OMC)
+	// cyclemap[19] = Mixbus: bus strip with EQ, dynamics and fader ("write back" in OMC)
+	// cyclemap[16], [17], [20], [21], [27] = unused
+	// cyclemap[22] = audioSmoothVolume
+	// cyclemap[23] = copy cyclemap to SPI, cyclemap[24] = process SPI
+	// cyclemap[25] = SPI buffer overflows, cyclemap[26] = audio glitches
 	memset((uint32_t*)cyclemap, 0, sizeof(cyclemap));
 
 	uint32_t spiTimeoutCounter = 0;
@@ -152,7 +141,7 @@ int main()
 
 			audioReady = false;
 			audioProcessData(); // process audio
-			spiTimeoutCounter++; // will be incremented every 333 microseconds
+			spiTimeoutCounter++; // incremented every block (333 us for 16 samples, 167 us for 8 samples)
 
 			STOP_CYCLE_COUNT(cyclemap[0], cycletemp);
 		}
@@ -189,8 +178,7 @@ int main()
 		}
 
 		// check if we have received some data over SPI within the last 250ms
-		// we are receiving audio every 333 microseconds. 750 * 0.333us = 250ms
-		if (spiTimeoutCounter >= 750)
+		if (spiTimeoutCounter >= SPI_TIMEOUT_BLOCKS)
 		{
 			spiTimeoutCounter = 0;
 

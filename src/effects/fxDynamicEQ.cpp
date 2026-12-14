@@ -148,8 +148,8 @@ void fxDynamicEQ::rxData(float data[], int len) {
 	_deq[band].Q = data[6];
     _deq[band].threshold = data[7];
     _deq[band].ratio = (data[8] < 1.0f) ? 1.0f : data[8];
-    _deq[band].attack = data[9];   // already a coefficient (0..1)
-    _deq[band].release = data[10]; // already a coefficient (0..1)
+    _deq[band].attack = data[9];
+    _deq[band].release = data[10];
 
 	// update the biquad-coefficients for the control-signal
 	helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, _deq[band].Q, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate);

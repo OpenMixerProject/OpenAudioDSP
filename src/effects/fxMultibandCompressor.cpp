@@ -169,6 +169,7 @@ void fxMultibandCompressor::rxData(float data[], int len) {
 	if (len == 8) {
 		// get new parameters (already converted to coefficients by the i.MX25)
 		// channel, band, threshold [dB], ratio, attack [coeff], hold [blocks], release [coeff], makeup [linear]
+		// OMC calculates attack, hold and release for blocks of samples
 		storeParameters((int)data[0], (int)data[1], data[2], data[3], data[4], data[5], data[6], data[7]);
 	}
 

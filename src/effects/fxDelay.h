@@ -12,9 +12,6 @@ class fxDelay : public fx {
         fxType getType() { return FX_DELAY; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         int _delayLineLengthMaxMs;
         int _delayLineBufferSize;
         float* _delayLineL;

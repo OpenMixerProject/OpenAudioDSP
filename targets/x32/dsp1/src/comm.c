@@ -22,7 +22,37 @@
   GNU General Public License for more details.
 */
 
+
 #include "comm.h"
+
+// returns true if tapPoint and channel describe a valid row of audioBuffer[][][]
+static bool commIsValidAudioRow(unsigned int tapPoint, unsigned int row) {
+	return (tapPoint < TAP_COUNT) && (row < DSP_BUF_CHANNELS);
+}
+
+// a mix bus is only calculated if at least one channel sends to it
+static void commUpdateMixbusActive(void) {
+	for (int bus = 0; bus < MAX_MIXBUS; bus++) {
+		bool active = false;
+		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
+			if (mixbusSendVolume[bus][ch] != 0.0f) {
+				active = true;
+				break;
+			}
+		}
+		dsp.mixbusActive[bus] = active;
+	}
+}
+
+static void commSetCompressor(sCompressor* comp, bool* enable, const float values[]) {
+	comp->value_thresholdDb = values[0];
+	comp->value_1_minus_1_by_ratio = values[1]; // here the precalculated (1.0f - 1.0f/ratio) is sent by OMC
+	comp->value_makeup = values[2];
+	comp->value_coeff_attack = values[3];
+	comp->value_hold_ticks = values[4];
+	comp->value_coeff_release = values[5];
+	*enable = (values[6] == 1.0f);
+}
 
 void commExecCommand(unsigned short classId, unsigned short channel, unsigned short index, unsigned short valueCount, void* values) {
 	/*
@@ -30,8 +60,8 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 	====================
 	'?' request-class
 	'r' DSP-routing
-		index 0: input routing
-		index 1: output routing
+		index 0: input routing  [row, tapPoint]
+		index 1: output routing [row, tapPoint]
 	't' set tap-points
 		index 0: channel-send-tappoint
 		index 1: mixbus-send-tappoint
@@ -47,7 +77,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		index 11: solo mixbus
 		index 12: solo matrix
 		index 13: solo main
-	'd' delay
+	'd' delay (in samples)
 		'i': input-delay
 		'o': output-delay
 	's' sends to mixbus
@@ -55,9 +85,13 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 	'g' gate
 	'e' equalizer
 		index 'l': lowcut
-		index 'e': eq
+		index 'e': 4-band EQ of channel 0..47 (20 biquad_trans coefficients + enable)
 		index 'r': reset
+		index 'b': 6-band EQ of bus 0..24 (30 biquad_trans coefficients + enable)       [new, not used by OMC yet]
+		           bus 0..15 = mix bus 1-16, 16..21 = matrix 1-6, 22..24 = main L/R/Sub
 	'c' compressor
+		index 0:   compressor of channel 0..31 (7 values)
+		index 'b': compressor of bus 0..24 (same 7 values as for channels)               [new, not used by OMC yet]
 	'a' auxiliary
 		index 0: led-control
 	*/
@@ -86,60 +120,60 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			}
 			break;
 		case 'r': // DSP routing
+			if ((valueCount != 2) || !commIsValidAudioRow(intValues[1], intValues[0])) {
+				return;
+			}
+
+			// intValues[0] contains the audioBuffer-row (DSP_BUF_IDX_xxx) for this channel
+			// intValues[1] contains the tapPoint for this channel
 			switch (index) {
 				case 0:
 					if (channel >= MAX_CHAN_FPGA) {
 						return;
 					}
-
-					// intValues[0] contains the outputRouting for this channel
-					// intValues[1] contains the tapPoint for this channel
 					dsp.inputSourcePtr[channel] = &audioBuffer[intValues[1]][intValues[0]][0];
-
 					break;
 				case 1:
 					if (channel >= (MAX_CHAN_FPGA + MAX_CHAN_DSP2)) {
 						return;
 					}
-
-					// intValues[0] contains the outputRouting for this channel
-					// intValues[1] contains the tapPoint for this channel
 					dsp.outputSourcePtr[channel] = &audioBuffer[intValues[1]][intValues[0]][0];
-
 					break;
 			}
 
 			break;
 		case 't': // set tapPoints
-			if (valueCount == 2) {
-				switch (index) {
-					case 0: // ChannelSend-TapPoint
-						if (channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)) {
-							return;
-						}
-						dsp.channelSendMixbusTapPoint[intValues[0]][channel] = intValues[1];
-						break;
-					#if DEBUG_DISABLE_MATRIX == 0
-					case 1: // MixbusSend-TapPoint
-						if (channel >= (MAX_MIXBUS)) {
-							return;
-						}
-						dsp.sendMatrixTapPoint[intValues[0]][channel] = intValues[1];
-						break;
-					case 2: // MainSend-TapPoint
-						if (channel >= (MAX_MAIN)) {
-							return;
-						}
-						dsp.sendMatrixTapPoint[intValues[0]][MAX_MIXBUS + channel] = intValues[1];
-						break;
-					#endif
-				}
+			if ((valueCount != 2) || (intValues[1] >= TAP_COUNT)) {
+				return;
+			}
+
+			switch (index) {
+				case 0: // ChannelSend-TapPoint (received, but the sends are always pre-fader at the moment)
+					if ((channel >= CHANNELS_WITH_FADER) || (intValues[0] >= MAX_MIXBUS)) {
+						return;
+					}
+					dsp.channelSendMixbusTapPoint[intValues[0]][channel] = intValues[1];
+					break;
+				#if DEBUG_DISABLE_MATRIX == 0
+				case 1: // MixbusSend-TapPoint
+					if ((channel >= MAX_MIXBUS) || (intValues[0] >= MAX_MATRIX)) {
+						return;
+					}
+					dsp.sendMatrixTapPoint[intValues[0]][channel] = intValues[1];
+					break;
+				case 2: // MainSend-TapPoint
+					if ((channel >= MAX_MAIN) || (intValues[0] >= MAX_MATRIX)) {
+						return;
+					}
+					dsp.sendMatrixTapPoint[intValues[0]][MAX_MIXBUS + channel] = intValues[1];
+					break;
+				#endif
 			}
 			break;
 		case 'v': // volume
 			switch (index) {
 				case DSP_SETTINGS_VOLUME: // Volume DSP-Channels / FX-Return / Mixbusses
-					if (channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MIXBUS)) {
+					if (channel >= MAIN_SEND_SOURCES) {
 						return;
 					}
 
@@ -148,18 +182,18 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						// Trim only on the 40 DSP-Channels
 						if (channel < MAX_CHAN_FPGA)
 						{
-							dsp_settings.trim_pu[channel] = floatValues[0];
+							dsp.trim[channel] = floatValues[0];
 						}
 						dsp.channelVolumeSet[channel] = floatValues[1];
-						dsp.channelSendMainLeftVolume[channel] = floatValues[2];
-						dsp.channelSendMainRightVolume[channel] = floatValues[3];
-						dsp.channelSendMainSubVolume[channel] = floatValues[4];
+						mainSendVolume[0][channel] = floatValues[2]; // to main left
+						mainSendVolume[1][channel] = floatValues[3]; // to main right
+						mainSendVolume[2][channel] = floatValues[4]; // to main sub
 					}
 					break;
 
 				case DSP_SETTINGS_MATRIX_VOLUME: // Matrix-Channels
 					#if DEBUG_DISABLE_MATRIX == 0
-					if (valueCount == 1) {
+					if ((valueCount == 1) && (channel < MAX_MATRIX)) {
 						dsp.matrixVolume[channel] = floatValues[0];
 					}
 					#endif
@@ -176,7 +210,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					break;
 
 				case DSP_SETTINGS_SOLO: // Solo DSP-Channel / FX-Return / Mixbusses
-					if (channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MIXBUS)) {
+					if (channel >= MAIN_SEND_SOURCES) {
 						return;
 					}
 
@@ -188,6 +222,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					break;
 
 				case DSP_SETTINGS_MATRIX_SOLO: // Matrix Solo
+					#if DEBUG_DISABLE_MATRIX == 0
 					if (channel >= (MAX_MATRIX)) {
 						return;
 					}
@@ -196,6 +231,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						dsp.matrixSolo[channel] = (intValues[0] > 0);
 						dsp.soloActive = (intValues[1] > 0);
 					}
+					#endif
 					break;
 
 				case DSP_SETTINGS_MAIN_SOLO: // Solo Main
@@ -210,36 +246,43 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					break;
 			}
 			break;
-		case 'd': // delay for input or output
-			if (channel >= MAX_CHAN_FPGA) {
+		case 'd': // delay for input or output (in samples)
+		{
+			if ((channel >= MAX_CHAN_FPGA) || (valueCount != 1)) {
 				return;
 			}
+
+			// limit the delay to the length of the delay line (otherwise we would read outside of it)
+			int delaySamples = (intValues[0] > MAX_DELAY_SAMPLES) ? MAX_DELAY_SAMPLES : (int)intValues[0];
 
 			switch (index) {
 				#if DEBUG_DISABLE_INTPUTDELAY == 0
 				case 'i': // input-delay
-					delayLineTailOffsetInput[channel] = intValues[0];
+					dsp.inputDelay[channel].delaySamples = delaySamples;
 					break;
 				#endif
 				#if DEBUG_DISABLE_OUTPUTDELAY == 0
 				case 'o': // output-delay
-					delayLineTailOffsetOutput[channel] = intValues[0];
+					dsp.outputDelay[channel].delaySamples = delaySamples;
 					break;
 				#endif
 			}
 			break;
+		}
 		case 's': // sends to Mixbus
 			if (valueCount == MAX_MIXBUS) {
-				if (channel >= (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)) {
+				if (channel >= CHANNELS_WITH_FADER) {
 					return;
 				}
 
 				for (int i = 0; i < MAX_MIXBUS; i++) {
-					dsp.channelSendMixbusVolume[i][channel] = floatValues[i];
+					mixbusSendVolume[i][channel] = floatValues[i];
 				}
+				commUpdateMixbusActive();
 			}
 			break;
 		case 'm': // sends to Matrix
+			#if DEBUG_DISABLE_MATRIX == 0
 			if (valueCount == (MAX_MIXBUS + MAX_MAIN)) {
 				if (channel >= (MAX_MATRIX)) {
 					return;
@@ -249,6 +292,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					dsp.sendMatrixVolume[channel][i] = floatValues[i];
 				}
 			}
+			#endif
 			break;
 		case 'g': // gate
 			if (channel >= (MAX_CHAN_FULLFEATURED)) {
@@ -267,7 +311,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		case 'e': // Equalizer/Filter
 			switch (index) {
 				case 'l': // LowCut
-					if (channel >= (MAX_CHAN_FULLFEATURED)) {
+					if (channel >= CHANNELS_WITH_LOWCUT) {
 						return;
 					}
 
@@ -277,19 +321,33 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						dsp.lowcutEnable[channel] = (floatValues[1] == 1.0f);
 					}
 					break;
-				case 'e': // EQ
-					if (channel >= (CHANNELS_WITH_4BD_EQ)) {
+				case 'e': // 4-band EQ of a channel
+					if (channel >= CHANNELS_WITH_4BD_EQ) {
 						return;
 					}
 
-					if ((valueCount == (5 * EQ_4BD_BANDS) + 1) && (channel < CHANNELS_WITH_4BD_EQ)) {
-						// copy biquad-coefficients
-						memcpy(&dsp.peqCoeffs_4BD_EQ[channel][0], &floatValues[0], (valueCount - 1) * sizeof(float));
+					if (valueCount == ((5 * EQ_4BD_BANDS) + 1)) {
+						// copy biquad-coefficients (already interleaved for biquad_trans by OMC)
+						for (int i = 0; i < (5 * EQ_4BD_BANDS); i++) {
+							peqCoeffs_4BD_EQ[channel][i] = floatValues[i];
+						}
 						dsp.eqActive[channel] = floatValues[5 * EQ_4BD_BANDS] != 0;
 					}
 					break;
+				case 'b': // 6-band EQ of a bus (mix bus, matrix, main)
+					if (channel >= CHANNELS_WITH_6BD_EQ) {
+						return;
+					}
+
+					if (valueCount == ((5 * EQ_6BD_BANDS) + 1)) {
+						for (int i = 0; i < (5 * EQ_6BD_BANDS); i++) {
+							peqCoeffs_6BD_EQ[channel][i] = floatValues[i];
+						}
+						dsp.busEqActive[channel] = floatValues[5 * EQ_6BD_BANDS] != 0;
+					}
+					break;
 				case 'r': // reset channel-parameters
-					if (channel < MAX_CHAN_FULLFEATURED) {
+					if (channel < CHANNELS_WITH_LOWCUT) {
 						// init single-pole lowcut (50 Hz) and clear its state
 						dsp.lowcutCoeff[channel] = 0.993497573586;
 						dsp.lowcutStatesInput[channel] = 0.0;
@@ -308,33 +366,24 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					// reset biquad-integrators
 					memset(&dsp.peqStates_4BD_EQ[channel][0], 0, 2 * EQ_4BD_BANDS * sizeof(float));
 
-					/*
-					// reset the channel-configuration to have a working channel
-					dsp.channelVolume[channel] = 1.0f;
-					dsp.channelSendMainLeftVolume[channel] = 1.0f;
-					dsp.channelSendMainRightVolume[channel] = 1.0f;
-					dsp.channelSendMainSubVolume[channel] = 1.0f;
-					dsp.outputTapPoint[channel] = TAP_POST_FADER;
-					dsp.outputRouting[channel] = DSP_BUF_IDX_MAINLEFT;
-					*/
-
 					break;
 			}
 			break;
 		case 'c': // Compressor
-			if (channel >= (MAX_CHAN_FULLFEATURED)) {
+			if (valueCount != 7) {
 				return;
 			}
 
-			if (valueCount == 7) {
-				dsp.dspChannelCompressor[channel].value_thresholdDb = floatValues[0];
-				//dsp.dspChannelCompressor[channel].value_threshold = dbToLinear_fast(floatValues[0]) * FLOAT_NORM_TO_INT32;
-				dsp.dspChannelCompressor[channel].value_1_minus_1_by_ratio = floatValues[1]; // here the precalculated (1.0f - 1.0f/ratio) is sent by OMC
-				dsp.dspChannelCompressor[channel].value_makeup = floatValues[2];
-				dsp.dspChannelCompressor[channel].value_coeff_attack = floatValues[3];
-				dsp.dspChannelCompressor[channel].value_hold_ticks = floatValues[4];
-				dsp.dspChannelCompressor[channel].value_coeff_release = floatValues[5];
-				dsp.compressorEnable[channel] = (floatValues[6] == 1.0f);
+			if (index == 'b') {
+				// compressor of a bus (mix bus, matrix, main)
+				if (channel < CHANNELS_WITH_6BD_EQ) {
+					commSetCompressor(&dsp.busCompressor[channel], &dsp.busCompressorEnable[channel], floatValues);
+				}
+			} else {
+				// compressor of an input channel
+				if (channel < MAX_CHAN_FULLFEATURED) {
+					commSetCompressor(&dsp.dspChannelCompressor[channel], &dsp.compressorEnable[channel], floatValues);
+				}
 			}
 			break;
 		default:

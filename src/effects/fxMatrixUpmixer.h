@@ -17,8 +17,7 @@ class fxMatrixUpmixer : public fx {
         fxType getType() { return FX_UPMIXER; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[6];
+        float* __restrict _bufSurroundOut[4];
 
     	float _bufTemp[SAMPLES_IN_BUFFER];
 

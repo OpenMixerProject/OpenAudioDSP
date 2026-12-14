@@ -21,9 +21,6 @@ class fxDeFeedback : public fx {
         fxType getType() { return FX_DEFEEDBACK; };
         void process();
     private:
-        float* _bufIn[2];
-        float* _bufOut[2];
-
         int _weightsRst;
         int _historyRst;
 

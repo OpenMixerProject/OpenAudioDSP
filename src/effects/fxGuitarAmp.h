@@ -90,9 +90,6 @@ class fxGuitarAmp : public fx {
         fxType getType() { return FX_GUITARAMP; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         sGaChannel _ch[2];
         sGaKnee _kneePre;		// fixed curve of the preamp-tube
         sGaKnee _kneeBand;		// fixed curve of the band-clippers

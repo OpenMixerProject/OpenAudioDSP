@@ -4,13 +4,17 @@
 
 #include <stdbool.h>
 
-#define OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES 16
+#include "openaudiodsp/block_size.h"
+
+#define OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES OPENAUDIODSP_BLOCK_SAMPLES
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Existing hard-knee, block-RMS detector and fast dB approximations.
+/* Hard-knee compressor with a block-RMS detector and fast dB approximations.
+ * The detector converts the mean power of the block directly to dB
+ * (10*log10(power) instead of 20*log10(sqrt(power))), so no square root is needed.
  * value_1_minus_1_by_ratio is precalculated by the control owner.
  * value_hold_ticks truncates to int on attack and counts blocks, not samples. */
 typedef struct {

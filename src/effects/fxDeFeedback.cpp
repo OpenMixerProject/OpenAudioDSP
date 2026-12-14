@@ -95,8 +95,8 @@ fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int chan
 	_Q = 14.42f; // 1/10 octave
 	_numFilters = DFB_MAX_NOTCHES;
 	_numFixed = 0;
-	_holdBlocks = 5 * 3000;
-	_releaseDbBlock = 1.0f / 3000.0f;
+	_holdBlocks = 5 * BLOCKS_PER_SECOND; // 5 s
+	_releaseDbBlock = 1.0f / (float)BLOCKS_PER_SECOND; // 1 dB/s
 	_safetyEnabled = true;
 
 	resetAll();
@@ -777,7 +777,7 @@ void fxDeFeedback::analysisStep() {
 }
 
 // ===========================================================================
-// main audio-function (every 16 samples)
+// main audio-function (every SAMPLES_IN_BUFFER samples)
 // ===========================================================================
 void fxDeFeedback::process() {
 	int numCh = _stereo ? 2 : 1;

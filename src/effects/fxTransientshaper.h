@@ -28,9 +28,6 @@ class fxTransientshaper : public fx {
         fxType getType() { return FX_TRANSIENTSHAPER; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         float* _delayLine[2];		// look-ahead delay-lines in external memory
 
         // parameters

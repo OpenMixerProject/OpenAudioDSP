@@ -21,11 +21,14 @@ void faderProcessBatch(
     for (int channel = 0; channel < channelCount; channel++) {
         const float* src = input[channel];
         float* dst = output[channel];
+        // load the gain once: dst could alias gains[] for the compiler, so
+        // reading gains[channel] inside the loop would force a reload per sample
+        const float gain = gains[channel];
 
-        #pragma loop_count(OPENAUDIODSP_FADER_BLOCK_SAMPLES)
+        #pragma loop_count(OPENAUDIODSP_FADER_BLOCK_SAMPLES, OPENAUDIODSP_FADER_BLOCK_SAMPLES, 2)
         #pragma vector_for
         for (int sample = 0; sample < OPENAUDIODSP_FADER_BLOCK_SAMPLES; sample++) {
-            dst[sample] = gains[channel] * src[sample];
+            dst[sample] = gain * src[sample];
         }
     }
 }

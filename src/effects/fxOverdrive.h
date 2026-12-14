@@ -19,9 +19,6 @@ class fxOverdrive : public fx {
         fxType getType() { return FX_OVERDRIVE; };
         void process();
     private:
-        float* __restrict _bufIn[2];
-        float* __restrict _bufOut[2];
-
         // parameters (targets)
         float _preGain;
         float _bias;
