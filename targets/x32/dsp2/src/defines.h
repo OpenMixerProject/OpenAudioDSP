@@ -91,7 +91,13 @@
 #define PCI						(1 << 19)	//0x00080000
 #define OFFSET_MASK				0x7FFFF
 #define SPI_MAX_RX_PAYLOAD_SIZE	45  // 41 int-values + * + # + parameter
-#define SPI_RX_BUFFER_SIZE		(SPI_MAX_RX_PAYLOAD_SIZE * 3)  // store up to 3 payload-sets
+#define SPI_RX_RING_SIZE		256  // words in the receive ring buffer (written by DMA), must be a power of two.
+                                     // 256 words = 1 ms of continuous data at 8 MHz SPI clock.
+                                     // Memory: 5 words per entry (data + DMA-TCB)
+#ifndef SPI_RX_USE_DMA
+#define SPI_RX_USE_DMA			1    // 1 = SPI reception by DMA (no interrupts)
+                                     // 0 = one SPI interrupt per received word (core-mode, as before)
+#endif
 #define SPI_TX_BUFFER_SIZE		200 // transmit up to 200 values
 
 #define SAMPLERATE_MAX			48000	// this is not the current samplerate, but the maximum supported to allocate correct amount of memory

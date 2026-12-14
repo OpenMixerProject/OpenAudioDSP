@@ -198,7 +198,7 @@
 							<tool id="sharc.toolchain.loader.1157112879" name="CrossCore SHARC Loader" superClass="sharc.toolchain.loader">
 								<option id="loader.option.proc.489929248" name="-proc" superClass="loader.option.proc" useByScannerDiscovery="false" value=" ADSP-21371" valueType="string"/>
 								<option id="loader.option.sirevision.223740442" name="-si-revision" superClass="loader.option.sirevision" useByScannerDiscovery="false" value=" 0.0" valueType="string"/>
-								<option id="sharc.loader.option.kernelfile.1315019402" name="Kernel file (-l)" superClass="sharc.loader.option.kernelfile" useByScannerDiscovery="false" value="C:\Analog Devices\CrossCore Embedded Studio 2.12.1\SHARC\ldr\371_spi.dxe" valueType="string"/>
+								<option id="sharc.loader.option.kernelfile.1315019402" name="Kernel file (-l)" superClass="sharc.loader.option.kernelfile" useByScannerDiscovery="false" value="C:\Programme2\AnalogDevices\CCES2\SHARC\ldr\371_spi.dxe" valueType="string"/>
 								<option id="sharc.loader.option.enumerated.bootmode.575136739" name="Boot mode (-b)" superClass="sharc.loader.option.enumerated.bootmode" useByScannerDiscovery="false" value="sharc.loader.option.boot.enumerated.spihost" valueType="enumerated"/>
 								<option id="sharc.loader.option.enumerated.bootformat.1716156957" name="Boot format (-f)" superClass="sharc.loader.option.enumerated.bootformat" useByScannerDiscovery="false" value="sharc.loader.option.format.enumerated.binary" valueType="enumerated"/>
 								<option id="sharc.loader.option.enumerated.width.1528417475" name="Output width (-hostwidth)" superClass="sharc.loader.option.enumerated.width" useByScannerDiscovery="false" value="sharc.loader.option.width.enumerated.eight" valueType="enumerated"/>

@@ -114,10 +114,11 @@ int main()
 	// cyclemap[15] = copy VU-Data
 	// cyclemap[18] = Mixbus: sum of the channels ("acc channels" in OMC)
 	// cyclemap[19] = Mixbus: bus strip with EQ, dynamics and fader ("write back" in OMC)
-	// cyclemap[16], [17], [20], [21], [27] = unused
+	// cyclemap[16], [17], [20] = unused
+	// cyclemap[21] = SPI timeouts (no data for 250 ms, receiver restarted), cyclemap[27] = SPI receive overflows
 	// cyclemap[22] = audioSmoothVolume
-	// cyclemap[23] = copy cyclemap to SPI, cyclemap[24] = process SPI
-	// cyclemap[25] = SPI buffer overflows, cyclemap[26] = audio glitches
+	// cyclemap[23] = copy cyclemap to SPI (in comm.c on request '?' 'u'), cyclemap[24] = process SPI
+	// cyclemap[25] = SPI receive errors (message without end marker), cyclemap[26] = audio glitches
 	memset((uint32_t*)cyclemap, 0, sizeof(cyclemap));
 
 	uint32_t spiTimeoutCounter = 0;
@@ -146,25 +147,12 @@ int main()
 			STOP_CYCLE_COUNT(cyclemap[0], cycletemp);
 		}
 
-		// check for new SPI-data to process
-		if (spiNewRxDataReady)
+		// check for new SPI-data to process (the SPI-DMA writes it into a ring buffer)
+		if (spiRxDataAvailable())
 		{
 			START_CYCLE_COUNT(cycletemp);
 
-			spiNewRxDataReady = false;
-
 			spiTimeoutCounter = 0; // reset SPI counter
-
-			// copy cyclemap to spiCommData
-
-			for (int i = 0; i < CYCLEMAP_SIZE; i++)
-			{
-				memcpy(&spiCommData[SPI_DATA_CYCLE_MAP_STARTINDEX + i], (uint32_t*)&cyclemap[i], sizeof(uint32_t));
-			}
-
-			STOP_CYCLE_COUNT(cyclemap[23], cycletemp);
-			START_CYCLE_COUNT(cycletemp);
-
 			spiProcessRxData();
 
 			STOP_CYCLE_COUNT(cyclemap[24], cycletemp);
@@ -183,7 +171,14 @@ int main()
 			spiTimeoutCounter = 0;
 
 			// we ran into a SPI-timeout -> reset SPI system
-			spiCoreRxBegin();
+			spiRxBegin();
+			cyclemap[21]++;
+		}
+
+		// received words were lost (receive overflow): the receiver has been restarted
+		if (spiRxCheckOverflow())
+		{
+			cyclemap[27]++;
 		}
 
 		spiCallback();

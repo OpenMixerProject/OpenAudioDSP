@@ -37,12 +37,29 @@ void audioRxISR(uint32_t iid, void *handlerarg) {
 	audioGlitchDetected = audioProcess;
 }
 
-// One sample per channel (the first of the block) is sent to OMC for the VU meters.
-// The float values are copied directly
+// VU meters: the peak (largest absolute value) of every channel is collected over all
+// blocks until OMC has read the status data via SPI. Then a new measurement starts.
+// OMC reads the meters every 50 ms, so it gets the peak of these 50 ms
+// (before, only the first sample of one block out of ~300 blocks was sent).
 void audioIoPublishMeters(void) {
 	float pm* vu = &spiCommData[SPI_DATA_VU_DATA_STARTINDEX];
 
+	// OMC has read the values: start a new measurement period
+	// (if the SPI sets the flag right after this check, the next period is just a bit longer)
+	bool restart = spiStatusSent;
+	if (restart) {
+		spiStatusSent = false;
+	}
+
 	for (int i_ch = 0; i_ch < (DSP_BUF_CHANNELS - 1); i_ch++) {
-		vu[i_ch] = audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+		const float* x = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
+		float peak = restart ? 0.0f : vu[i_ch];
+
+		#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
+		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+			float level = fabsf(x[s]);
+			peak = (level > peak) ? level : peak;
+		}
+		vu[i_ch] = peak;
 	}
 }

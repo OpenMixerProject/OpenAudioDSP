@@ -151,8 +151,8 @@ int main() {
 			spiTimeoutCounter++; // incremented every block (167 us for 8 samples, 333 us for 16 samples)
 		}
 
-		// check for new SPI-data to process
-		if (spiNewRxDataReady) {
+		// check for new SPI-data to process (the SPI-DMA writes it into a ring buffer)
+		if (spiRxDataAvailable()) {
 			spiTimeoutCounter = 0; // reset SPI counter
 
 			CYCLES_START(systemStats);
@@ -167,10 +167,13 @@ int main() {
 		// check if we have received some data over SPI within the last 250ms
 		if (spiTimeoutCounter >= SPI_TIMEOUT_BLOCKS) {
 			// we ran into a SPI-timeout -> reset SPI system
-			spiCoreRxBegin();
+			spiRxBegin();
 
 			spiTimeoutCounter = 0;
 		}
+
+		// received words were lost (receive overflow): the receiver has been restarted
+		spiRxCheckOverflow();
 
 		spiCallback();
 	}
