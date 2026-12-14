@@ -11,12 +11,7 @@
 	extern float pm spiCommData[7];
 #endif
 
-// variables and types for SPI-transmitter in Slave-Mode
-typedef struct {
-	unsigned int buffer[SPI_RX_BUFFER_SIZE];
-	volatile int head; // write-pointer
-	volatile int tail; // read-pointer
-} sSpiRxRingBuffer;
+// variables and types for SPI-transmitter in Slave-Mode (only USE_SPI_TXD_MODE 0)
 typedef struct {
 	unsigned int buffer[SPI_TX_BUFFER_SIZE];
 	volatile int head; // write-pointer
@@ -25,7 +20,9 @@ typedef struct {
 
 void spiInit(void);
 void spiCallback(void);
-void spiCoreRxBegin(void);
+void spiRxBegin(void);
+bool spiRxDataAvailable(void);
+bool spiRxCheckOverflow(void);
 void spiDmaBegin(unsigned int* buffer, int len, bool receive);
 void spiDmaEnd(void);
 void spiISR(int sig);

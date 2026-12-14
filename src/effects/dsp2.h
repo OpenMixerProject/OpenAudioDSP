@@ -38,7 +38,6 @@ typedef struct {
 // global variables
 extern volatile int audioProcessing;
 extern volatile int audioReady;
-extern volatile bool spiNewRxDataReady;
 extern uint32_t cyclesAudio;
 extern uint32_t cyclesMain;
 extern uint32_t cyclesTotal;

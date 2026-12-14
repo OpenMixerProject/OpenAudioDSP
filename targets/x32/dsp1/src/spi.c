@@ -25,17 +25,53 @@
 #include "spi.h"
 #include "sharc_board.h"
 
-pm sSpiRxRingBuffer spiRxRingBuffer;
+/*
+	SPI communication with the i.MX25 (OpenMixerControl)
+	=====================================================
 
+	The DSP is SPI-slave. OMC sends messages like
+		'*'  PARAMETER  VALUE[0] ... VALUE[n-1]  '#'      (32-bit words)
+	and reads the status data (DSP-version, cyclemap, VU-meters) after it has
+	requested it with the message '?' 'u'.
+
+	Receive:  the SPI-DMA writes every received word into a ring buffer (spiRxRing).
+	          A chain of TCBs (one per word) forms a ring, so the DMA runs endlessly
+	          without any interrupt (SPI_RX_USE_DMA = 1, see defines.h).
+	          One TCB per word is needed because of the 4-word DMA-FIFO: with a larger
+	          count, the DMA writes the words in groups of four and the end of a message
+	          would wait in the FIFO until the next message arrives.
+	          With SPI_RX_USE_DMA = 0 the SPI interrupt writes every word into the same
+	          ring buffer (core-mode, like the original implementation). The main loop compares the current DMA write position (IISPI)
+	          with its own read position and parses the new words.
+	          Before, every single word caused an interrupt (up to 250 000 per second
+	          at 8 MHz SPI clock), which stole cycles from the audio processing.
+	Transmit: for the status data the SPI is switched to transmit-DMA. When this DMA
+	          has finished (SPI interrupt), the receive-DMA is started again.
+*/
+
+// ---- receive ----
+unsigned int spiRxRing[SPI_RX_RING_SIZE];	// received words (written by the DMA or by spiISR())
+#if SPI_RX_USE_DMA
+int spiRx_tcb[SPI_RX_RING_SIZE][4];			// one DMA-TCB per word, chained to a ring
+#else
+static volatile int spiRxIsrWritePos = 0;	// next position that spiISR() writes
+static volatile bool spiRxLost = false;		// spiISR() had to drop a word (ring buffer full)
+#endif
+static bool spiParserRestart = true;		// discard an incomplete message (receiver restarted)
+static int spiRxReadPos = 0;				// next word to parse
+static int spiRxLastWritePos = 0;			// last valid write position
+static bool spiRxActive = false;			// receiver is running
+
+// ---- transmit ----
 #pragma section("seg_pmda")
 pm float spiCommData[SPI_DMA_COMMDATA_SIZE];
 // setup DMA-chaining
 #pragma section("seg_pmda")
 pm int spiTx_tcb[4];
 
-volatile bool spiNewRxDataReady = false;
-bool spiDmaMode = false;
-volatile bool spiDesiredMode = 0;
+bool spiTxDmaActive = false;				// SPI is in transmit-DMA mode (status data for OMC)
+volatile bool spiTxDmaDone = false;			// set by the SPI interrupt when the transmit-DMA has finished
+volatile bool spiStatusSent = false;		// set when OMC has read the status data (restarts the VU-meter peaks)
 
 typedef enum {
 	LOOKING_FOR_START_MARKER,
@@ -54,16 +90,7 @@ void spiInit(void) {
 	// configure SPI interface as Slave
 	*pSPIFLG = DS0EN; // Enable SRU2 output for SPI device-select-0
 
-	// Start SPI in CoreWrite-TransferMode (Init Transfer by read of receive-buffer, ISR when buffer is full)
-	// TIMOD0 (no set TIMODx) = The SPI interrupt is latched in every core clock cycle in which the RXSPI buffer has a word in it
-	// TIMOD1 = The SPI interrupt is latched in every core clock cycle in which the TXSPI buffer is empty
-	//*pSPICTL = ISSEN | MSBF | WL32 | OPD; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit | OpenDrainMode
-	*pSPICTL = ISSEN | MSBF | WL32; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit
-	*pSPICTL |= CPHASE | CLKPL; // set SPI_MODE_3
-	*pSPICTL |= SPIEN; // enable SPI-interface after one clock-cycle
-
-
-	spiTx_tcb[0] = 0; // CPSPI chain-pointer <- DEBUG: jump to main-bus-audio-data directly without mixbusses and gains
+	spiTx_tcb[0] = 0; // CPSPI chain-pointer ("0" ends the DMA-chain)
 	spiTx_tcb[1] = SPI_DMA_COMMDATA_SIZE - 5; // ICSPI internal count
 	spiTx_tcb[2] = 1; // IMSPI internal modifier (offset for next index)
 	spiTx_tcb[3] = (int)&spiCommData[5]; // IISPI internal index
@@ -88,83 +115,196 @@ void spiInit(void) {
 	parameter = '#';
 	memcpy(&spiCommData[SPI_DMA_COMMDATA_SIZE - 1], &parameter, sizeof(uint32_t));
 
-	spiRxRingBuffer.head = 0;
-	spiRxRingBuffer.tail = 0;
+#if SPI_RX_USE_DMA
+	// Receive-DMA: a ring of TCBs that transfer ONE word each.
+	// The SPI-DMA writes data in groups of 4 words into the memory, only the end of a
+	// transfer (count) is written immediately. With a count of 1 every received word is
+	// written into spiRxRing[] immediately (otherwise the last 1-3 words of a message,
+	// e.g. the '#', would wait in the DMA-FIFO until the next message arrives).
+	// Caution: chain-pointers point to the LAST location of a TCB (tcb + 3). Without the
+	// PCI-bit (bit 19) no interrupt is generated when a TCB is loaded.
+	for (int i = 0; i < SPI_RX_RING_SIZE; i++) {
+		int next = (i + 1) & (SPI_RX_RING_SIZE - 1);
+		spiRx_tcb[i][0] = ((int)&spiRx_tcb[next][0] + 3) & OFFSET_MASK; // CPSPI chain-pointer
+		spiRx_tcb[i][1] = 1; // ICSPI internal count: one word
+		spiRx_tcb[i][2] = 1; // IMSPI internal modifier
+		spiRx_tcb[i][3] = (int)&spiRxRing[i]; // IISPI internal index
+	}
+#endif
+
+	// start receiving
+	spiRxBegin();
+}
+
+// Empties the DMA-FIFO and the SPI buffers and clears the (sticky) error flags.
+// Needed when the direction changes: received words must not end up in the transmit data.
+static void spiFlush(void) {
+	*pSPIDMAC = 0;
+	#ifdef FIFOFLSH
+	*pSPIDMAC = FIFOFLSH; // flush the DMA-FIFO
+	*pSPIDMAC = 0;
+	#endif
+	#if defined(TXFLSH) && defined(RXFLSH)
+	*pSPICTL |= TXFLSH | RXFLSH; // flush TXSPI and RXSPI
+	*pSPICTL &= ~(TXFLSH | RXFLSH);
+	#endif
+	#if defined(TUNF) && defined(ROVF)
+	*pSPISTAT = TUNF | ROVF; // write-1-to-clear: transmit underflow and receive overflow
+	#endif
+}
+
+// (Re)starts the reception: SPI in DMA-receive-mode, DMA writes endlessly into spiRxRing[].
+// Words that were not parsed yet are discarded.
+void spiRxBegin(void) {
+	// Step 1: disable SPI-port and DMA
+	*pSPICTL &= ~SPIEN;
+	*pCPSPI = 0;
+	spiFlush();
+	*pSPIFLG = DS0EN; // Enable SRU2 output for SPI device-select-0
+
+	spiRxReadPos = 0;
+	spiRxLastWritePos = 0;
+	spiTxDmaActive = false;
+	spiTxDmaDone = false;
+	spiParserRestart = true; // an incomplete message from before is discarded
+
+	spiRxActive = true; // set before the SPI is enabled (spiISR() checks it in core-mode)
+
+#if SPI_RX_USE_DMA
+	// Step 2: SPI in DMA-transfer-mode (TIMOD2). While we only receive, the slave sends zeros.
+	*pSPICTL = ISSEN | MSBF | WL32 | TIMOD2; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit | DMA-TransferMode
+	#ifdef SENDZ
+	*pSPICTL |= SENDZ; // send zeros when TXSPI is empty
+	#endif
+	*pSPICTL |= CPHASE | CLKPL; // set SPI_MODE_3
+	*pSPICTL |= SPIEN; // enable SPI-interface after one clock-cycle
+	*pTXSPI = 0x00000000; // the last transmitted word is repeated when TXSPI is empty: make it zero
+
+	// Step 3: the first word is transferred with the values in the registers (like spiRx_tcb[0]),
+	// then the DMA continues with the chain spiRx_tcb[1], [2], ... (see spiInit())
+	*pIISPI = (unsigned int)&spiRxRing[0];
+	*pCSPI = 1;
+	*pIMSPI = 1;
+
+	// Step 4: enable the receive-DMA with chaining, but without interrupts
+	*pSPIDMAC = SPIRCV | SPIDEN | SPICHEN;
+	*pCPSPI = spiRx_tcb[0][0]; // chain-pointer of the first TCB = address of the second TCB
+#else
+	// Step 2: core-mode: the SPI interrupt is called for every received word (see spiISR())
+	spiRxIsrWritePos = 0;
+	spiRxLost = false;
+	*pSPICTL = ISSEN | MSBF | WL32; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit
+	*pSPICTL |= CPHASE | CLKPL; // set SPI_MODE_3
+	*pSPICTL |= SPIEN; // enable SPI-interface after one clock-cycle
+	*pTXSPI = 0x00000000; // dummy output
+#endif
+}
+
+// returns the position in spiRxRing[] that is written next
+static int spiRxWritePos(void) {
+	if (!spiRxActive) {
+		return spiRxLastWritePos; // receiver is stopped: position when it was stopped
+	}
+
+#if SPI_RX_USE_DMA
+	// IISPI contains the address of the next word. Only the lower 19 bits (OFFSET_MASK) are
+	// compared, so it does not matter if the register returns the full address or the offset.
+	unsigned int dmaAddress = *pIISPI & OFFSET_MASK;
+	unsigned int ringAddress = (unsigned int)&spiRxRing[0] & OFFSET_MASK;
+	// sizeof() is 1 on the SHARC (32-bit words are addressed), but 4 in the host test on a PC
+	int pos = ((int)dmaAddress - (int)ringAddress) / (int)sizeof(spiRxRing[0]);
+	if ((pos < 0) || (pos > SPI_RX_RING_SIZE)) {
+		// the DMA is just loading the next TCB: use the last valid position
+		return spiRxLastWritePos;
+	}
+	if (pos == SPI_RX_RING_SIZE) {
+		pos = 0; // end of the ring: the next word goes to the beginning
+	}
+	spiRxLastWritePos = pos;
+	return pos;
+#else
+	// core-mode: spiISR() has written the words
+	spiRxLastWritePos = spiRxIsrWritePos;
+	return spiRxLastWritePos;
+#endif
+}
+
+// true if words have been received that are not parsed yet
+bool spiRxDataAvailable(void) {
+	return spiRxReadPos != spiRxWritePos();
+}
+
+// stops the receiver (the received words remain in the ring and can still be parsed)
+static void spiRxStop(void) {
+	if (spiRxActive) {
+		*pSPIDMAC = 0; // stop the receive-DMA
+		*pCPSPI = 0;
+		*pSPICTL &= ~SPIEN; // no more words (core-mode)
+		spiRxWritePos(); // remember the final write position
+		spiRxActive = false;
+	}
+}
+
+// Checks if received words were lost (receive overflow). The current message is broken
+// then, so the receiver is restarted (this also clears the error flag). Returns true in this case.
+bool spiRxCheckOverflow(void) {
+	bool lost = false;
+#ifdef ROVF
+	lost = spiRxActive && ((*pSPISTAT & ROVF) != 0); // RXSPI was still full when the next word arrived
+#endif
+#if !SPI_RX_USE_DMA
+	lost = lost || spiRxLost; // the ring buffer was full
+#endif
+	if (lost) {
+		spiRxBegin();
+	}
+	return lost;
 }
 
 void spiCallback(void)
 {
-	if ((spiDesiredMode == 0) && (spiDmaMode))
+	if (spiTxDmaActive && spiTxDmaDone)
 	{
-		// try to switch to SpiCoreMode
-
+		// the transmit-DMA is finished: switch back to receive-DMA
 		// check if chain-loading still in progress
 		if (!(SPICHS & *pSPIDMAC))
 		{
-			spiDmaEnd(); // reconfigure to Core-Mode to receive new commands
+			spiDmaEnd(); // reconfigure to receive new commands
 		}
 	}
 }
 
-void spiCoreRxBegin() {
-    // disable SPI-port
-    *pSPICTL &= ~SPIEN;
-
-	// disable DMA-chain
-	*pIISPI = 0;
-	*pCPSPI = 0;
-
-	// reset all registers
-	*pSPIFLG = DS0EN; // Enable SRU2 output for SPI device-select-0
-	*pSPIDMAC = 0; // spi-dma-register
-
-	spiRxRingBuffer.head = 0;
-	spiRxRingBuffer.tail = 0;
-
-	spiDmaMode = false; // switch internal processing to SPI-core-mode
-
-	// reconfigure for CoreWrite-TransferMode (Init Transfer by read of receive-buffer, ISR when buffer is full)
-	*pSPICTL = ISSEN | MSBF | WL32; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit
-	*pSPICTL |= CPHASE | CLKPL; // set SPI_MODE_3
-	*pSPICTL |= SPIEN; // enable SPI-interface after one clock-cycle
-}
-
+// Starts the transmission of the status data (OMC reads it as SPI-master).
+// "receive" is not used anymore (reception always uses spiRxBegin()).
 void spiDmaBegin(unsigned int* buffer, int len, bool receive) {
 	// more information in SHARC Processor Hardware Reference 12-36
+	(void)receive;
 
-	spiDesiredMode = 1;
-
-	// Step 1: disable SPI-port directly as we only received data previously
+	// Step 1: stop the receiver and disable the SPI-port
+	spiRxStop();
 	*pSPICTL &= ~SPIEN;
-	spiDmaMode = true; // switch our processing to DMA-mode
+	spiFlush(); // no received words in the DMA-FIFO when transmitting
+	spiTxDmaDone = false;
+	spiTxDmaActive = true; // switch our processing to transmit-mode
 
 	// Step 2: Write to SPICTL-register to setup DMA-transfer. Important: Enable SPI before enabling DMA
 	*pSPICTL = ISSEN | MSBF | WL32 | TIMOD2; // InputSlaveSelect | MostSignificantBit First | WordLength=32bit | DMA-TransferMode
 	*pSPICTL |= CPHASE | CLKPL; // set SPI_MODE_3
 	*pSPICTL |= SPIEN; // enable SPI-interface after one clock-cycle
 
-
-	// Step 3: define DMA receive/transmit parameters
-	// reconfigure SPI for DMA-TransferMode
+	// Step 3: define DMA transmit parameters
 	*pIISPI = (unsigned int)buffer; // pointer to (first) buffer
 	*pCSPI = len; // number of 32-bit words to transmit from (first) buffer
 	*pIMSPI = 1; // Internal memory DMA access modifier
-	//*pSPIBAUD = 0; // only for SPI-Master: SPICLK baud rate = PCLK /(4 x BAUDR) = 264MHz / (4 x 5MHz) = 13.2 = 13
-
 
 	// Step 4: write to SPIDMAC-register to enable SPI DMA engine
-	if (receive) {
-		*pSPIDMAC = SPIRCV | INTEN | SPIDEN | SPICHEN; // Receiver enabled | Interrupts enabled | DMA enabled
-	}else{
-		*pSPIDMAC = INTEN | SPIDEN | SPICHEN; // Interrupts enabled | DMA enabled
-	}
+	*pSPIDMAC = INTEN | SPIDEN | SPICHEN; // Interrupts enabled | DMA enabled | chaining enabled
 
 	// begin the DMA-chain by writing the chain-pointer for the second DMA
 	*pCPSPI = ((unsigned int)&spiTx_tcb[0] + 3) & OFFSET_MASK;
 }
 
 void spiDmaEnd(void) {
-	// stop SPI and flush remaining data
 	// wait for complete DMA-transfer
 	if ((SPIS0 | SPIS1) & *pSPIDMAC) {
        return;
@@ -178,53 +318,39 @@ void spiDmaEnd(void) {
 		return;
     }
 
-    spiCoreRxBegin();
+	spiStatusSent = true; // OMC has read the status data
+    spiRxBegin();
 }
 
 #pragma optimize_for_speed
 void spiISR(int sig) {
-	// this interrupt is called either when the DMA transfer to SPI Master is completed
-	// or when data is available via Core-Mode (SPIRX is full). In this case this interrupt is active 1 PCLK after RXS is set
+	if (spiTxDmaActive) {
+		// interrupt of the transmit-DMA: the status data has been transmitted completely
+		spiTxDmaDone = true;
+		return;
+	}
 
-	// check if our system is in DMA-processing-mode
-	if (spiDmaMode) {
-		// interrupt because last DMA-Transmission has completed
-		spiDesiredMode = 0;
-	}else{
-		// a new word has been received -> put it in the Rx Ring-Buffer
-
-		// check state of RXS in SPI Status Register
-		// RXS == 0 -> Empty
-		// RXS == 1 -> Full
-		if (RXS & *pSPISTAT) { // for a slave device, SPIF is set at the same time as RXS
-			// valid data in RXSPI -> add to receive-buffer
-			unsigned int rxData = *pRXSPI;
-
-			// check for buffer-overflow
-			int next_head = (spiRxRingBuffer.head + 1);
-			if (next_head >= SPI_RX_BUFFER_SIZE) {
-				next_head -= SPI_RX_BUFFER_SIZE;
-			}
-			if (next_head != spiRxRingBuffer.tail) {
-				// no overflow -> store data
-				spiRxRingBuffer.buffer[spiRxRingBuffer.head] = rxData;
-				spiRxRingBuffer.head = next_head;
-				spiNewRxDataReady = (rxData == 0x00000023); // check for '#'
-			}else{
-				cyclemap[25]++;
+#if !SPI_RX_USE_DMA
+	// core-mode: this interrupt is called for every received word
+	if (RXS & *pSPISTAT) {
+		unsigned int rxData = *pRXSPI; // reading RXSPI clears RXS
+		if (spiRxActive) {
+			int next = (spiRxIsrWritePos + 1) & (SPI_RX_RING_SIZE - 1);
+			if (next != spiRxReadPos) {
+				spiRxRing[spiRxIsrWritePos] = rxData;
+				spiRxIsrWritePos = next;
+			} else {
+				spiRxLost = true; // ring buffer full: the word is lost
 			}
 		}
-
-		// we are using SPI-DMA-Mode to transmit data
-		// in this mode we are using spiTxRingBuffer[] as DmaBuffer always starting at index 0
-		// set 0x00 as dummy output
-		*pTXSPI = 0x00000000;
 	}
+	*pTXSPI = 0x00000000; // dummy output
+#endif
 }
 
 void spiProcessRxData(void)
 {
-	// check for new valid data in spiRxBuffer
+	// check for new valid data in spiRxRing[]
 	// we expect a message like:
 	// *LPV#
 	// * LENGTH PARAMETER VALUE-ARRAY # (each with 32-bit)
@@ -234,12 +360,16 @@ void spiProcessRxData(void)
 	static int payloadIdx = 0;
 	static unsigned short payloadLength;
 
-	while (spiRxRingBuffer.head != spiRxRingBuffer.tail) {
-		unsigned int data = spiRxRingBuffer.buffer[spiRxRingBuffer.tail];
-		spiRxRingBuffer.tail += 1;
-		if (spiRxRingBuffer.tail >= SPI_RX_BUFFER_SIZE) {
-			spiRxRingBuffer.tail -= SPI_RX_BUFFER_SIZE;
-		}
+	if (spiParserRestart) {
+		state = LOOKING_FOR_START_MARKER;
+		spiParserRestart = false;
+	}
+
+	// The write position is read again for every word: if a command switches the SPI to
+	// transmit-mode ('?' 'u'), the receiver stops and the remaining words are still parsed.
+	while (spiRxReadPos != spiRxWritePos()) {
+		unsigned int data = spiRxRing[spiRxReadPos];
+		spiRxReadPos = (spiRxReadPos + 1) & (SPI_RX_RING_SIZE - 1);
 
 		switch (state) {
 			case LOOKING_FOR_START_MARKER:
@@ -272,12 +402,11 @@ void spiProcessRxData(void)
 					unsigned short index      = ((payload[0] & 0x00FF0000) >> 16);
 					unsigned short valueCount = ((payload[0] & 0xFF000000) >> 24);
 					commExecCommand(classId, channel, index, valueCount, &payload[1]); // classId, channel, index, valuecount, values[]
-
-					state = LOOKING_FOR_START_MARKER; // reset state
 				}else{
-					// error: end-marker not found
-					state = LOOKING_FOR_START_MARKER; // reset state anyway
+					// error: end-marker not found (message lost or too much data)
+					cyclemap[25]++;
 				}
+				state = LOOKING_FOR_START_MARKER; // reset state
 				break;
 		}
 	}

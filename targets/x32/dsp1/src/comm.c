@@ -107,6 +107,17 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					// use this for reading data from the txBuffer without putting new data to buffer
 					break;
 				case 'u': // update-packet
+				{
+						cycle_t cycletemp;
+						START_CYCLE_COUNT(cycletemp);
+
+						// copy the current cyclemap to spiCommData (as raw 32-bit values)
+						for (int i = 0; i < CYCLEMAP_SIZE; i++) {
+							memcpy(&spiCommData[SPI_DATA_CYCLE_MAP_STARTINDEX + i], (uint32_t*)&cyclemap[i], sizeof(uint32_t));
+						}
+
+						STOP_CYCLE_COUNT(cyclemap[23], cycletemp);
+
 						spiCommData[2] = DSP_VERSION;
 						spiCommData[3] = 0.0f;
 						spiCommData[4] = 0.0f;
@@ -115,6 +126,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						// after this the DMA-chain will switch to the next spi_tcb
 
 					break;
+				}
 				default:
 					break;
 			}
