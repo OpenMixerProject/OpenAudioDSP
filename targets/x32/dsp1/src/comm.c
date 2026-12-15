@@ -164,7 +164,9 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					if ((channel >= CHANNELS_WITH_FADER) || (intValues[0] >= MAX_MIXBUS)) {
 						return;
 					}
-					dsp.channelSendMixbusTapPoint[intValues[0]][channel] = intValues[1];
+					int bus = intValues[0];
+					int tap = intValues[1];
+					mixbusSource[bus][channel] = &audioBuffer[tap][DSP_BUF_IDX_DSPCHANNEL + channel][0];
 					break;
 				#if DEBUG_DISABLE_MATRIX == 0
 				case 1: // MixbusSend-TapPoint

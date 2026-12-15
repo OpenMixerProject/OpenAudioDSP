@@ -114,6 +114,7 @@ float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES];
 // all audio of one block: audioBuffer[TAPPOINT][CHANNEL][SAMPLE]
 #pragma align 8 // align for 2 floats (SIMD)
 float audioBuffer[TAP_COUNT][DSP_BUF_CHANNELS][SAMPLES_IN_BUFFER];
+const float* mixbusSource[MAX_MIXBUS][CHANNELS_WITH_FADER];
 
 // Row DSP_BUF_IDX_OFF of TAP_INPUT is never written, so it always contains silence.
 // Unused routings point to it instead of NULL.
@@ -266,6 +267,9 @@ void audioInit(void) {
 	}
 	for (int bus = 0; bus < MAX_MIXBUS; bus++) {
 		dsp.mixbusActive[bus] = false;
+		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
+			mixbusSource[bus][ch] = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL + ch][0];
+		}
 	}
 
 	delayLineHead = 0;
@@ -546,9 +550,40 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 // [18] mix busses: every bus is the sum of all 48 channels (pre fader) multiplied with the send-level
 static void audioMixbusSum(void)
 {
-	mixMatrixProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
+	/*
+	// this code reads all samples fixed from TAP_PRE_FADER
+ 	mixMatrixProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
 		&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		&mixbusSendVolume[0][0], dsp.mixbusActive, ACTIVE_MIX_BUSSES, CHANNELS_WITH_FADER);
+	*/
+
+	// this code is much more flexible but takes around 18% more DSP-load compared to the fixed tap-source above
+	for (int bus = 0; bus < ACTIVE_MIX_BUSSES; bus++) {
+		float* restrict out = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + bus][0];
+
+		if (!dsp.mixbusActive[bus]) {
+			clearBlock(out);
+			continue;
+		}
+
+		const float pm* restrict gain = &mixbusSendVolume[bus][0];
+		const float* const* src = &mixbusSource[bus][0];
+
+		float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+		float s4 = 0.0f, s5 = 0.0f, s6 = 0.0f, s7 = 0.0f;
+
+		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
+			const float* restrict x = src[ch];
+			const float g = gain[ch];
+			s0 += g * x[0]; s1 += g * x[1];
+			s2 += g * x[2]; s3 += g * x[3];
+			s4 += g * x[4]; s5 += g * x[5];
+			s6 += g * x[6]; s7 += g * x[7];
+		}
+
+		out[0] = s0; out[1] = s1; out[2] = s2; out[3] = s3;
+		out[4] = s4; out[5] = s5; out[6] = s6; out[7] = s7;
+	}
 }
 
 // [19] channel strip of the mix busses

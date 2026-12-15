@@ -77,7 +77,6 @@ typedef struct
 	float trim[MAX_CHAN_FPGA]; // in p.u. (software trim of the input channels)
 	float channelVolume[MAIN_SEND_SOURCES]; // in p.u. (smoothed)
 	float channelVolumeSet[MAIN_SEND_SOURCES]; // in p.u. (target)
-	short channelSendMixbusTapPoint[MAX_MIXBUS][CHANNELS_WITH_FADER]; // received, but all sends are pre-fader at the moment
 	bool mixbusActive[MAX_MIXBUS]; // true if at least one channel sends to this mix bus
 
 	#if DEBUG_DISABLE_MATRIX == 0
