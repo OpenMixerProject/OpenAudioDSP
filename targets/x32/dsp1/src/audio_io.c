@@ -40,7 +40,6 @@ void audioRxISR(uint32_t iid, void *handlerarg) {
 // VU meters: the peak (largest absolute value) of every channel is collected over all
 // blocks until OMC has read the status data via SPI. Then a new measurement starts.
 // OMC reads the meters every 50 ms, so it gets the peak of these 50 ms
-// (before, only the first sample of one block out of ~300 blocks was sent).
 void audioIoPublishMeters(void) {
 	float pm* vu = &spiCommData[SPI_DATA_VU_DATA_STARTINDEX];
 

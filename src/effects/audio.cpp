@@ -193,6 +193,20 @@ void audioFxData(int fxSlot, float* data, int len) {
 	#endif
 }
 
+bool audioCheckFxPresence(int newFxId, int fxId) {
+	if (newFxId == fxId) {
+		// check if we are already using a surround-upmixer. If yes, return without installing effect
+		for (int i = 0; i < 8; i++) {
+			if ((fxSlots[i] != NULL) && (fxSlots[i]->getType() == fxId)) {
+				// at the moment only one installed surround-upmixer is allowed
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 	#if (USE_SPECIAL_UPMIXER == 0)
 		float* fxInBuf[2];
@@ -209,16 +223,10 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 			fxSlots[fxSlot] = 0;
 		}
 
+		// reverb is very demanding. Only allow a single reverb
+		if (audioCheckFxPresence(newFxId, FX_REVERB)) { return; };
 		// the matrix-upmixer uses the four surround-output-channels exclusively and can be instantiated only once
-		if (newFxId == FX_UPMIXER) {
-			// check if we are already using a surround-upmixer. If yes, return without installing effect
-			for (int i = 0; i < 8; i++) {
-				if ((fxSlots[i] != NULL) && (fxSlots[i]->getType() == FX_UPMIXER)) {
-					// at the moment only one installed surround-upmixer is allowed
-					return;
-				}
-			}
-		}
+		if (audioCheckFxPresence(newFxId, FX_UPMIXER)) { return; };
 
 		// allocate memory for class in non-standard heap
 		//fxSlots[fxSlot] = (fxReverb*)heap_malloc(0, sizeof(fxReverb)); // 0 = heapID
