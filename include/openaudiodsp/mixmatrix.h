@@ -31,6 +31,10 @@ extern "C" {
  * Requires the SHARC compiler for the 'pm' keyword (host builds: -Dpm=).
  * The summation order over the inputs is 0, 1, 2, ... (same as a loop that
  * accumulates one input channel after the other). */
+
+void mixMatrixBusProcess(int outputCount, float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES], int inputCount, float* input[][inputCount],
+					const float pm gains[], const bool outputActive[]);
+
 void mixMatrixMainProcess(float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
                       float input[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
                       const float pm gains[], const bool outputActive[],
