@@ -547,46 +547,12 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 	#endif
 }
 
-// source can change TAP
-// the following function is very close to mixMatrixMainProcess() in mixmatrix.c, but
-// uses individual TAP-Points while mixMatrixMainProcess() is always POST_FADER
-void mixMatrixBusProcess(float output[][SAMPLES_IN_BUFFER], float* input[][MIXBUS_SEND_SOURCES],
-					const float pm gains[], const bool outputActive[],
-					int outputCount, int inputCount) {
-    for (int o = 0; o < outputCount; o++) {
-    	float* restrict out = output[o];
-
-        if (!dsp.mixbusActive[o]) {
-            // nothing is sent to this output: just clear it
-            memset(out, 0, sizeof(output));
-            continue;
-        }
-
-        // gain row of this output: gain[i] = gain from input i to output o
-        const float pm* restrict gain = &gains[o * inputCount]; // float pm mixbusSendVolume[MAX_MIXBUS][MIXBUS_SEND_SOURCES];
-
-        for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-            // column s of the input block: input[0][s], input[1][s], ...
-            // consecutive inputs are N floats apart in memory
-            //const float* restrict x = &audioBufferBusSource[o][0][s];
-        	const float* restrict x = &input[o][0][s];
-            float sum = 0.0f;
-
-            // one multiply-accumulate per input: gain via PM bus, sample via DM bus
-            for (int i = 0; i < MIXBUS_SEND_SOURCES; i++) {
-            	sum += gain[i] * x[i * SAMPLES_IN_BUFFER];
-            }
-            out[s] = sum;
-        }
-    }
-}
-
 // [18] mix busses: every bus is the sum of all 48 channels (pre fader) multiplied with the send-level
 static void audioMixbusSum(void)
 {
-	mixMatrixBusProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
- 		audioBufferBusSource, &mixbusSendVolume[0][0],
-		dsp.mixbusActive, MAX_MIXBUS, MIXBUS_SEND_SOURCES);
+	mixMatrixBusProcess(MAX_MIXBUS, &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
+			MIXBUS_SEND_SOURCES, &audioBufferBusSource[0][0],
+			&mixbusSendVolume[0][0], dsp.mixbusActive);
 }
 
 // [19] channel strip of the mix busses

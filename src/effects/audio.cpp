@@ -223,10 +223,12 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 			fxSlots[fxSlot] = 0;
 		}
 
-		// reverb is very demanding. Only allow a single reverb
+		// reverb is very demanding -> allow only a single instance
 		if (audioCheckFxPresence(newFxId, FX_REVERB)) { return; };
 		// the matrix-upmixer uses the four surround-output-channels exclusively and can be instantiated only once
 		if (audioCheckFxPresence(newFxId, FX_UPMIXER)) { return; };
+		// defeedback uses lot of heap -> allow only a single instance
+		if (audioCheckFxPresence(newFxId, FX_DEFEEDBACK)) { return; };
 
 		// allocate memory for class in non-standard heap
 		//fxSlots[fxSlot] = (fxReverb*)heap_malloc(0, sizeof(fxReverb)); // 0 = heapID
@@ -312,6 +314,10 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 #pragma optimize_for_speed
 void audioProcessData(void) {
 	audioProcessing = 1; // set global flag that we are processing now
+	audioReady = 0; // clear global flag that audio is not ready anymore
+
+	// the ISR toggles bufferSwitch after every received block: use the half the DMA has just filled
+	int audioBufferOffset = bufferSwitch ? 0 : BUFFER_SIZE;
 
 	//  ____        _          ___                   _
 	// |  _ \  __ _| |_ __ _  |_ _|_ __  _ __  _   _| |_
@@ -444,13 +450,5 @@ void audioProcessData(void) {
 		}
 	}
 
-
-	// increment buffer-counter for next call
-	audioBufferOffset += BUFFER_SIZE;
-    if (audioBufferOffset >= (BUFFER_SIZE * BUFFER_COUNT)) {
-    	audioBufferOffset = 0;
-    }
-
-	audioReady = 0; // clear global flag that audio is not ready anymore
 	audioProcessing = 0; // clear global flag that processing is done
 }
