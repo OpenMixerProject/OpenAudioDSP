@@ -107,14 +107,14 @@ float pm peqCoeffs_4BD_EQ[CHANNELS_WITH_4BD_EQ][5 * EQ_4BD_BANDS];
 #pragma align 8
 float pm peqCoeffs_6BD_EQ[CHANNELS_WITH_6BD_EQ][5 * EQ_6BD_BANDS];
 #pragma align 8
-float pm mixbusSendVolume[MAX_MIXBUS][CHANNELS_WITH_FADER];
+float pm mixbusSendVolume[MAX_MIXBUS][MIXBUS_SEND_SOURCES];
 #pragma align 8
 float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES];
 
 // all audio of one block: audioBuffer[TAPPOINT][CHANNEL][SAMPLE]
 #pragma align 8 // align for 2 floats (SIMD)
 float audioBuffer[TAP_COUNT][DSP_BUF_CHANNELS][SAMPLES_IN_BUFFER];
-const float* mixbusSource[MAX_MIXBUS][CHANNELS_WITH_FADER];
+const float* audioBufferBusSource[MAX_MIXBUS][MAX_CHAN_FPGA + MAX_DSP2_FXRETURN]; // directs to the desired tappoint of each channel
 
 // Row DSP_BUF_IDX_OFF of TAP_INPUT is never written, so it always contains silence.
 // Unused routings point to it instead of NULL.
@@ -265,10 +265,10 @@ void audioInit(void) {
 		dsp.busCompressorState[bus].envelope = 1.0f;
 		dsp.busCompressorState[bus].holdTimer = 0;
 	}
-	for (int bus = 0; bus < MAX_MIXBUS; bus++) {
-		dsp.mixbusActive[bus] = false;
-		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
-			mixbusSource[bus][ch] = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL + ch][0];
+	for (int mixbus = 0; mixbus < MAX_MIXBUS; mixbus++) {
+		for (int ch = 0; ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); ch++) {
+			// direct all audio-sources to post-fader as default-setting
+			audioBufferBusSource[mixbus][ch] = &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL + ch][0];
 		}
 	}
 
@@ -279,7 +279,7 @@ void audioInit(void) {
 // out = (volumeSet - volume) * coeff + volume
 void audioSmoothVolume(void) {
 	faderSmoothGains(dsp.channelVolume, dsp.channelVolumeSet,
-		CHANNELS_WITH_FADER + ACTIVE_MIX_BUSSES, audioVolumeSmootherCoeff);
+		CHANNELS_WITH_FADER + MAX_MIXBUS, audioVolumeSmootherCoeff);
 	faderSmoothGains(dsp.mainVolume, dsp.mainVolumeSet, MAX_MAIN, audioVolumeSmootherCoeff);
 }
 
@@ -547,56 +547,59 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 	#endif
 }
 
+// source can change TAP
+// the following function is very close to mixMatrixMainProcess() in mixmatrix.c, but
+// uses individual TAP-Points while mixMatrixMainProcess() is always POST_FADER
+void mixMatrixBusProcess(float output[][SAMPLES_IN_BUFFER], float* input[][MIXBUS_SEND_SOURCES],
+					const float pm gains[], const bool outputActive[],
+					int outputCount, int inputCount) {
+    for (int o = 0; o < outputCount; o++) {
+    	float* restrict out = output[o];
+
+        if (!dsp.mixbusActive[o]) {
+            // nothing is sent to this output: just clear it
+            memset(out, 0, sizeof(output));
+            continue;
+        }
+
+        // gain row of this output: gain[i] = gain from input i to output o
+        const float pm* restrict gain = &gains[o * inputCount]; // float pm mixbusSendVolume[MAX_MIXBUS][MIXBUS_SEND_SOURCES];
+
+        for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+            // column s of the input block: input[0][s], input[1][s], ...
+            // consecutive inputs are N floats apart in memory
+            //const float* restrict x = &audioBufferBusSource[o][0][s];
+        	const float* restrict x = &input[o][0][s];
+            float sum = 0.0f;
+
+            // one multiply-accumulate per input: gain via PM bus, sample via DM bus
+            for (int i = 0; i < MIXBUS_SEND_SOURCES; i++) {
+            	sum += gain[i] * x[i * SAMPLES_IN_BUFFER];
+            }
+            out[s] = sum;
+        }
+    }
+}
+
 // [18] mix busses: every bus is the sum of all 48 channels (pre fader) multiplied with the send-level
 static void audioMixbusSum(void)
 {
-	/*
-	// this code reads all samples fixed from TAP_PRE_FADER
- 	mixMatrixProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
-		&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
-		&mixbusSendVolume[0][0], dsp.mixbusActive, ACTIVE_MIX_BUSSES, CHANNELS_WITH_FADER);
-	*/
-
-	// this code is much more flexible but takes around 18% more DSP-load compared to the fixed tap-source above
-	for (int bus = 0; bus < ACTIVE_MIX_BUSSES; bus++) {
-		float* restrict out = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS + bus][0];
-
-		if (!dsp.mixbusActive[bus]) {
-			clearBlock(out);
-			continue;
-		}
-
-		const float pm* restrict gain = &mixbusSendVolume[bus][0];
-		const float* const* src = &mixbusSource[bus][0];
-
-		float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
-		float s4 = 0.0f, s5 = 0.0f, s6 = 0.0f, s7 = 0.0f;
-
-		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
-			const float* restrict x = src[ch];
-			const float g = gain[ch];
-			s0 += g * x[0]; s1 += g * x[1];
-			s2 += g * x[2]; s3 += g * x[3];
-			s4 += g * x[4]; s5 += g * x[5];
-			s6 += g * x[6]; s7 += g * x[7];
-		}
-
-		out[0] = s0; out[1] = s1; out[2] = s2; out[3] = s3;
-		out[4] = s4; out[5] = s5; out[6] = s6; out[7] = s7;
-	}
+	mixMatrixBusProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
+ 		audioBufferBusSource, &mixbusSendVolume[0][0],
+		dsp.mixbusActive, MAX_MIXBUS, MIXBUS_SEND_SOURCES);
 }
 
 // [19] channel strip of the mix busses
 static void audioMixbusStrip(void)
 {
-	busStripProcess(DSP_BUF_IDX_MIXBUS, ACTIVE_MIX_BUSSES, BUS_INDEX_MIXBUS, &dsp.channelVolume[CHANNELS_WITH_FADER]);
+	busStripProcess(DSP_BUF_IDX_MIXBUS, MAX_MIXBUS, BUS_INDEX_MIXBUS, &dsp.channelVolume[CHANNELS_WITH_FADER]);
 }
 
 // [9] main left, right and sub: sum of 48 channels and 16 mix busses (post fader)
 //     The rows DSP_BUF_IDX_DSPCHANNEL ... DSP_BUF_IDX_MIXBUS+15 are consecutive in audioBuffer.
 static void audioMainSum(void)
 {
-	mixMatrixProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MAINLEFT],
+	mixMatrixMainProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_MAINLEFT],
 		&audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		&mainSendVolume[0][0], NULL, MAX_MAIN, MAIN_SEND_SOURCES);
 }
@@ -610,19 +613,19 @@ static void audioMainStrip(void)
 // [12] matrices: sum of mix busses and main L/R/S (each send with its own tap point)
 static void audioMatrix(void)
 {
+	/*
 	#if DEBUG_DISABLE_MATRIX == 0
 	for (int m = 0; m < MAX_MATRIX; m++) {
 		float* restrict sum = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MATRIX + m][0];
 		const float* sendVolume = &dsp.sendMatrixVolume[m][0];
-		const short* sendTap = &dsp.sendMatrixTapPoint[m][0];
 
 		clearBlock(sum);
 
 		// mix bus -> matrix
-		for (int bus = 0; bus < ACTIVE_MIX_BUSSES; bus++) {
+		for (int bus = 0; bus < MAX_MIXBUS; bus++) {
 			float gain = sendVolume[bus];
 			if (gain != 0.0f) {
-				addBlockScaled(sum, &audioBuffer[sendTap[bus]][DSP_BUF_IDX_MIXBUS + bus][0], gain);
+				addBlockScaled(sum, (float*)audioBufferSource[DSP_BUF_IDX_MIXBUS + bus], gain); // audioBufferSource points to a pointer-array that directs to the audiosamples in the desired TAP_POINT.
 			}
 		}
 
@@ -630,13 +633,14 @@ static void audioMatrix(void)
 		for (int mainBus = 0; mainBus < MAX_MAIN; mainBus++) {
 			float gain = sendVolume[MAX_MIXBUS + mainBus];
 			if (gain != 0.0f) {
-				addBlockScaled(sum, &audioBuffer[sendTap[MAX_MIXBUS + mainBus]][DSP_BUF_IDX_MAINLEFT + mainBus][0], gain);
+				addBlockScaled(sum, (float*)audioBufferSource[DSP_BUF_IDX_MAINLEFT + mainBus], gain); // audioBufferSource points to a pointer-array that directs to the audiosamples in the desired TAP_POINT.
 			}
 		}
 	}
 
 	busStripProcess(DSP_BUF_IDX_MATRIX, MAX_MATRIX, BUS_INDEX_MATRIX, dsp.matrixVolume);
 	#endif
+	*/
 }
 
 // =====================================================================================
@@ -653,7 +657,7 @@ static void audioMonitor(void)
 		// accumulate the soloed channels into MonitorL and copy it to MonitorR
 		clearBlock(monLeft);
 
-		for (int ch = 0; ch < (CHANNELS_WITH_FADER + ACTIVE_MIX_BUSSES); ch++) {
+		for (int ch = 0; ch < (CHANNELS_WITH_FADER + MAX_MIXBUS); ch++) {
 			if (dsp.dspChannelSolo[ch]) {
 				addBlock(monLeft, &audioBuffer[dsp.monitorChannelTapPoint][DSP_BUF_IDX_DSPCHANNEL + ch][0]);
 			}

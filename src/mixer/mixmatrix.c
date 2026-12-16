@@ -9,7 +9,8 @@
 
 #define N OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES
 
-void mixMatrixProcess(float output[][N], float input[][N],
+// all sources are POST_FADER
+void mixMatrixMainProcess(float output[][N], float input[][N],
                       const float pm gains[], const bool outputActive[],
                       int outputCount, int inputCount) {
     for (int o = 0; o < outputCount; o++) {

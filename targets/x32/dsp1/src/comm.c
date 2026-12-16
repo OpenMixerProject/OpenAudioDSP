@@ -34,7 +34,7 @@ static bool commIsValidAudioRow(unsigned int tapPoint, unsigned int row) {
 static void commUpdateMixbusActive(void) {
 	for (int bus = 0; bus < MAX_MIXBUS; bus++) {
 		bool active = false;
-		for (int ch = 0; ch < CHANNELS_WITH_FADER; ch++) {
+		for (int ch = 0; ch < MIXBUS_SEND_SOURCES; ch++) {
 			if (mixbusSendVolume[bus][ch] != 0.0f) {
 				active = true;
 				break;
@@ -160,26 +160,28 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			}
 
 			switch (index) {
-				case 0: // ChannelSend-TapPoint (received, but the sends are always pre-fader at the moment)
-					if ((channel >= CHANNELS_WITH_FADER) || (intValues[0] >= MAX_MIXBUS)) {
+				case 0: // ChannelSend-TapPoint
+					if ((channel >= MIXBUS_SEND_SOURCES) || (intValues[0] >= MAX_MIXBUS)) {
 						return;
 					}
-					int bus = intValues[0];
-					int tap = intValues[1];
-					mixbusSource[bus][channel] = &audioBuffer[tap][DSP_BUF_IDX_DSPCHANNEL + channel][0];
+					{
+						int bus = intValues[0];
+						int tap = intValues[1];
+						audioBufferBusSource[bus][channel] = &audioBuffer[tap][DSP_BUF_IDX_DSPCHANNEL + channel][0];
+					}
 					break;
 				#if DEBUG_DISABLE_MATRIX == 0
 				case 1: // MixbusSend-TapPoint
 					if ((channel >= MAX_MIXBUS) || (intValues[0] >= MAX_MATRIX)) {
 						return;
 					}
-					dsp.sendMatrixTapPoint[intValues[0]][channel] = intValues[1];
+					//dsp.sendMatrixTapPoint[intValues[0]][channel] = intValues[1];
 					break;
 				case 2: // MainSend-TapPoint
 					if ((channel >= MAX_MAIN) || (intValues[0] >= MAX_MATRIX)) {
 						return;
 					}
-					dsp.sendMatrixTapPoint[intValues[0]][MAX_MIXBUS + channel] = intValues[1];
+					//dsp.sendMatrixTapPoint[intValues[0]][MAX_MIXBUS + channel] = intValues[1];
 					break;
 				#endif
 			}
@@ -285,7 +287,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		}
 		case 's': // sends to Mixbus
 			if (valueCount == MAX_MIXBUS) {
-				if (channel >= CHANNELS_WITH_FADER) {
+				if (channel >= MIXBUS_SEND_SOURCES) {
 					return;
 				}
 

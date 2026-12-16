@@ -81,7 +81,6 @@ typedef struct
 
 	#if DEBUG_DISABLE_MATRIX == 0
 		float sendMatrixVolume[MAX_MATRIX][MAX_MIXBUS + MAX_MAIN];
-		short sendMatrixTapPoint[MAX_MATRIX][MAX_MIXBUS + MAX_MAIN];
 
 		float matrixVolume[MAX_MATRIX];
 		bool matrixSolo[MAX_MATRIX];
@@ -121,7 +120,7 @@ extern sDsp1Settings dsp_settings;
 // The biquad_trans() library function requires its coefficients in pm anyway.
 extern float pm peqCoeffs_4BD_EQ[CHANNELS_WITH_4BD_EQ][5 * EQ_4BD_BANDS];
 extern float pm peqCoeffs_6BD_EQ[CHANNELS_WITH_6BD_EQ][5 * EQ_6BD_BANDS];
-extern float pm mixbusSendVolume[MAX_MIXBUS][CHANNELS_WITH_FADER]; // gain from channel to mix bus (pre-fader)
+extern float pm mixbusSendVolume[MAX_MIXBUS][MIXBUS_SEND_SOURCES]; // gain from channel to mix bus (pre-fader)
 extern float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES]; // gain from channel/mixbus to main left, right, sub (post-fader)
 
 enum eBufferIndex {
