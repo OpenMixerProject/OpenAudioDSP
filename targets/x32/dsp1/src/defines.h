@@ -18,8 +18,6 @@
 // Every feature below costs DSP cycles only when it is switched on via SPI
 // (the enable-flags are false after boot), except for a few memory copies.
 
-#define ACTIVE_MIX_BUSSES		16	// number of mix busses that are summed (max. MAX_MIXBUS)
-
 #define CHANNELS_WITH_LOWCUT	MAX_CHAN_FPGA		// 40: 32 input channels + 8 AUX channels
 #define MAX_CHAN_FULLFEATURED	32	// channels with gate + compressor: the 32 input channels (AUX channels have no dynamics)
 #define CHANNELS_WITH_4BD_EQ	(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)	// 48: input channels, AUX and FX returns use a 4-band PEQ
@@ -79,6 +77,7 @@
 #define MAX_MONITOR				3	// internal Monitor-Channels
 
 #define CHANNELS_WITH_FADER		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)	// 48 channels with fader (and sends to the mix busses)
+#define MIXBUS_SEND_SOURCES		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)
 #define MAIN_SEND_SOURCES		(CHANNELS_WITH_FADER + MAX_MIXBUS)	// 64 sources that are summed to main L/R/Sub
 
 #define CHANNELS_PER_TDM		8
