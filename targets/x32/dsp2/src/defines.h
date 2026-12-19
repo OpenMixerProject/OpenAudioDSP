@@ -15,8 +15,18 @@
 #define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
 
 // special functions are for testing-purposes and will be removed in a future release
+#define FX_USE_ROOMCAL				0	// FFt-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
 #define USE_RTA						0
+
+// when RoomCalibration is used, we have no space for some other demanding gadgets and have to disable them
+#if FX_USE_ROOMCAL == 1
+	#undef FX_USE_GUITARAMP
+	#undef FX_USE_DEFEEDBACK
+
+	#define FX_USE_GUITARAMP		0
+	#define FX_USE_DEFEEDBACK		0
+#endif
 
 // DSP2 receives 24 Audio-channels from DSP1
 // Channel 1-8		-> FX Sends 1-8
@@ -60,8 +70,8 @@
 
 #define USE_SPI_TXD_MODE		2 // 0 = CoreWrite, 1 = DMA Single, 2 = DMA-Chaining
 
-#define SDRAM_START  			0x04000000	// start address of SDRAM on Bank1 (nMS1)
-#define SDRAM_AUDIO_START  		0x04200000	// start address of audio-data in SDRAM on Bank1 (nMS1)
+#define SDRAM_START  			0x04000000	// start address (in words) of SDRAM on Bank1 (nMS1)
+#define SDRAM_AUDIO_START  		0x04080000	// start address (in words) of audio-data in SDRAM on Bank1 (nMS1)
 #define SDRAM_AUDIO_SIZE_BYTE	(14 * 1024 * 1024)	// we are using 1MB for external program-code, 1MB for system-data and remaining 14MB for audio-data
 // we are slicing the external 16MB SDRAM into parts for each effect-slot
 //#define SDRAM_FX_x			(SDRAM_START + (x * (SDRAM_SIZE_BYTE / 8)))

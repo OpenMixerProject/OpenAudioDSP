@@ -31,7 +31,7 @@ fx::fx(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) {
 	_channelMode = channelMode;
 
 	// calculate the base-address in memory for this effect. We have 1MB for each channel
-	_memoryAddress = (SDRAM_AUDIO_START + (_fxSlot * (SDRAM_AUDIO_SIZE_BYTE / 8))); // we are using 8 fx-slots so divide by 8
+	_memoryAddress = (SDRAM_AUDIO_START + (_fxSlot * (SDRAM_AUDIO_SIZE_BYTE / (8 * 4)))); // we are using 8 fx-slots so divide by 8
 
 	_sampleRate = 48000.0f;
 }

@@ -15,6 +15,7 @@ enum fxType {
 	FX_DEFEEDBACK,
 	FX_UPMIXER,
 	FX_GUITARAMP,
+	FX_ROOMCAL,
 
 	FX_DEMO
 };

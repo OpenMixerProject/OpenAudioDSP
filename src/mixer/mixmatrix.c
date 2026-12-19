@@ -12,7 +12,8 @@
 // source can change TAP
 // the following function is very close to mixMatrixMainProcess() in mixmatrix.c, but
 // uses individual TAP-Points while mixMatrixMainProcess() is always POST_FADER
-void mixMatrixBusProcess(int outputCount, float output[][N], int inputCount, float* input[][inputCount],
+void mixMatrixBusProcess(int outputCount, float output[][N],
+					int inputCount, float* input[][inputCount],
 					const float pm gains[], const bool outputActive[]) {
     for (int o = 0; o < outputCount; o++) {
     	float* restrict out = output[o];

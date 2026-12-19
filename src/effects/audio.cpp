@@ -55,6 +55,7 @@
 	#include "fxDeFeedbackLight.h"
 	#include "fxMatrixUpmixer.h"
 	#include "fxGuitarAmp.h"
+	#include "fxRoomCal.h"
 	#include "fxUpmixer.h"
 #endif
 
@@ -299,6 +300,11 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 			case FX_GUITARAMP:
 				#if FX_USE_GUITARAMP == 1
 					fxSlots[fxSlot] = new fxGuitarAmp(fxSlot, fxInBuf, fxOutBuf, channelMode);
+				#endif
+				break;
+			case FX_ROOMCAL:
+				#if FX_USE_ROOMCAL == 1
+					fxSlots[fxSlot] = new fxRoomCal(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
 				break;
 			//case FX_DEMO:
