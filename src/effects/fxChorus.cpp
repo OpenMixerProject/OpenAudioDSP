@@ -55,11 +55,17 @@ fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 	_mix = 0.5;
 
 
+	_extMem = (float*)(_memoryAddress);
+
 	// initialize delay-lines in external memory
 	_delayLineA = (float*)(_memoryAddress);
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
 	_delayLineB = (float*)(_memoryAddress);
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
+
+	// size of the available SDRAM. Will be cleared in startup-process lateron.
+	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemClearPos = 0;
 
 	// set internal parameters
 	_delayLineHeadA = 0;
@@ -110,20 +116,21 @@ void fxChorus::rxData(float data[], int len) {
 
 void fxChorus::process() {
 	if (_startup) {
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			_bufOut[0][s] = 0;
-			_bufOut[1][s] = 0;
+		// clear the used SD-RAM
+		int end = _extMemClearPos + 1024;
+		if (end > _extMemSize) end = _extMemSize;
+		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;
+		_extMemClearPos = end;
 
-			_delayLineA[_delayLineHeadA] = 0;
-			_delayLineB[_delayLineHeadA] = 0;
-			_delayLineHeadA++;
-			if (_delayLineHeadA >= _delayLineBufferSize) {
-				_delayLineHeadA = 0;
-				_delayLineHeadB = 0;
-				_startup = false;
-			}
+		for (int ch = 0; ch < 2; ch++) {
+			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) _bufOut[ch][i] = 0.0f;
 		}
 
+		if (_extMemClearPos >= _extMemSize) {
+			// buffer is empty -> clear read/write-positions and start effect
+			_extMemClearPos = 0;
+			_startup = false;
+		}
 		return;
 	}
 

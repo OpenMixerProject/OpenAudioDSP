@@ -31,6 +31,10 @@ class fxChorus : public fx {
     	float _lfoPhaseB;
     	float _phaseIncA;
     	float _phaseIncB;
+
+    	float* _extMem;
+		int _extMemSize;
+		int _extMemClearPos;
 };
 
 #endif /* FXCHORUS_H_ */
