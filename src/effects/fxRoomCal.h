@@ -23,6 +23,8 @@
 #define RC_NSR_STOP				0.001f	// stop averaging if the noise of the averaged signal is 30dB below the signal
 #define RC_CLIP_LEVEL			0.98f	// abort if the microphone-signal exceeds this value (1.0 = fullscale)
 
+#define RC_CHECK_SECONDS		5		// listening-test after the calibration: noise without and with PEQs, this time each (0 = disabled)
+
 #define RC_POINTS				128		// logarithmic frequency-grid for the PEQ-calculation
 #define RC_GRID_F_MIN			20.0f
 #define RC_GRID_OCTAVES			9.9657843f // log2(20kHz / 20Hz)
@@ -72,6 +74,7 @@ class fxRoomCal : public fx {
 			RC_FIND,		// find the biggest remaining error and place a new PEQ
 			RC_REFINE,		// optimize frequency, gain and Q of all PEQs
 			RC_COEFFS,		// calculate biquad-coefficients
+			RC_CHECK,		// listening-test: noise without PEQs, then noise with PEQs
 			RC_DONE,		// calibration finished, waiting until the calibration is switched off
 			RC_ERROR		// calibration failed (clipping or not enough signal)
 		};
@@ -174,6 +177,7 @@ class fxRoomCal : public fx {
         void startCalibration();
         void setPhase(ePhase phase);
         void measure();
+        void applyPeqs();
         void background();
         void updateCoeffs();
         bool fftStep();

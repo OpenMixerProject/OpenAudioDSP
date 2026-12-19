@@ -40,6 +40,8 @@
     4. The target-curve is a straight line through the response, so the natural tilt of a room is kept.
     5. The PEQs are placed one by one at the biggest remaining error. After this, frequency,
        gain and Q of all PEQs are optimized together using the calculated response of the PEQs.
+    6. Listening-test: the noise is played again, first without and then with the PEQs. If it
+       stays silent, the calibration has failed.
 
   All calculations are distributed over many audio-blocks, the big buffers are in the external SDRAM.
 
@@ -170,7 +172,7 @@ void fxRoomCal::setParameters(int numPeq, bool calibrate, bool reset, int numMic
 		startCalibration();
 	}else if (!calibrate && _calibrate) {
 		memset(_states, 0, sizeof(_states));
-		if (_phase == RC_DONE) {
+		if ((_phase == RC_DONE) || (_phase == RC_CHECK)) {
 			setPhase(RC_RUN);
 		}else if ((_phase <= RC_MEASURE) || (_phase == RC_ERROR)) {
 			// measurement aborted or failed
@@ -821,7 +823,7 @@ void fxRoomCal::background() {
 
 		case RC_COEFFS:
 			// background() is called again after all coefficients have been calculated
-			setPhase(_calibrate ? RC_DONE : RC_RUN);
+			setPhase(_calibrate ? ((RC_CHECK_SECONDS > 0) ? RC_CHECK : RC_DONE) : RC_RUN);
 			break;
 
 		default:
@@ -833,24 +835,41 @@ void fxRoomCal::background() {
 // main audio-function (every SAMPLES_IN_BUFFER samples)
 // ===========================================================================
 #pragma optimize_for_speed
+
+// process all PEQs in groups of 4, as peqCoeffs[] has space for 4 sections. Unused PEQs are neutral
+void fxRoomCal::applyPeqs() {
+	for (int i = 0; i < _numPeq; i += 4) {
+		memcpy(&peqCoeffs[0], &_coeffs[5 * i], 20 * sizeof(float));
+		biquad_trans(_bufOut[0], &peqCoeffs[0], &_states[0][2 * i], SAMPLES_IN_BUFFER, 4);
+		biquad_trans(_bufOut[1], &peqCoeffs[0], &_states[1][2 * i], SAMPLES_IN_BUFFER, 4);
+	}
+}
+
 void fxRoomCal::process() {
 	// Step 1: record microphone (before writing to _bufOut as it may point to the same memory)
 	bool playNoise = (_phase == RC_MEASURE);
 	if (playNoise) measure();
 
-	// Step 2: normal operation: process all PEQs in groups of 4, as peqCoeffs[] has space for 4 sections.
-	// unused PEQs are neutral
+	// listening-test: the noise fades out for a short moment before the PEQs are switched on
+	bool checkPeqs = false;
+	if (_phase == RC_CHECK) {
+		const int length = RC_CHECK_SECONDS * SAMPLERATE_MAX;
+		const int pause = SAMPLERATE_MAX / 10;
+		if ((_i == 0) || (_i == length)) memset(_states, 0, sizeof(_states));
+		checkPeqs = (_i >= length);
+		playNoise = ((checkPeqs ? (_i - length) : _i) < length - pause);
+		_i += SAMPLES_IN_BUFFER;
+		if (_i >= 2 * length) setPhase(RC_DONE);
+	}
+
+	// Step 2: normal operation
 	if (!_calibrate || (_eqGain > 0.0f)) {
 		for (int ch = 0; ch < 2; ch++) {
 			if (_bufOut[ch] != _bufIn[ch]) {
 				memcpy(_bufOut[ch], _bufIn[ch], SAMPLES_IN_BUFFER * sizeof(float));
 			}
 		}
-		for (int i = 0; i < _numPeq; i += 4) {
-			memcpy(&peqCoeffs[0], &_coeffs[5 * i], 20 * sizeof(float));
-			biquad_trans(_bufOut[0], &peqCoeffs[0], &_states[0][2 * i], SAMPLES_IN_BUFFER, 4);
-			biquad_trans(_bufOut[1], &peqCoeffs[0], &_states[1][2 * i], SAMPLES_IN_BUFFER, 4);
-		}
+		applyPeqs();
 
 		// fade in/out
 		float target = _calibrate ? 0.0f : 1.0f;
@@ -878,6 +897,7 @@ void fxRoomCal::process() {
 		}
 		_pos = (_pos + SAMPLES_IN_BUFFER) & (RC_N - 1);
 	}
+	if (checkPeqs) applyPeqs();
 
 	// Step 4: calculations in the background
 	if (_coeffPos < RC_MAX_PEQ) {
