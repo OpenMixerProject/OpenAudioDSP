@@ -4,29 +4,20 @@
 // this is the "general-purpose"-configuration with most of the effect-plugins
 #define FX_USE_REVERB				1
 #define FX_USE_DYNAMICEQ			1
-#define FX_USE_MULTIBANDCOMPRESSOR	1
-#define FX_USE_OVERDRIVE			1
-#define FX_USE_GUITARAMP			1
-#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#define FX_USE_GUITARAMP			1	// GuitarAmp with Cabinet-emulation and more Guitar-stuff
 #define FX_USE_DEFEEDBACK			1	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+#define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
 
-// some lightweighted alternatives
+// special functions
+#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#define FX_USE_MULTIBANDCOMPRESSOR	0	// working multiband-compressor, but configuration in OMC has to be improved
+#define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
 #define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
-#define FX_USE_MATRIXUPMIXER		1	// enables a matrix-based stereo-to-5.1-upmixer
+#define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
 
 // special functions are for testing-purposes and will be removed in a future release
-#define FX_USE_ROOMCAL				0	// FFt-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
 #define USE_RTA						0
-
-// when RoomCalibration is used, we have no space for some other demanding gadgets and have to disable them
-#if FX_USE_ROOMCAL == 1
-	#undef FX_USE_GUITARAMP
-	#undef FX_USE_DEFEEDBACK
-
-	#define FX_USE_GUITARAMP		0
-	#define FX_USE_DEFEEDBACK		0
-#endif
 
 // DSP2 receives 24 Audio-channels from DSP1
 // Channel 1-8		-> FX Sends 1-8
