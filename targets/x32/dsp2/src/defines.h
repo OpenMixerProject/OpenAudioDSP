@@ -9,6 +9,7 @@
 #define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
 
 // special functions
+#define FX_USE_TRUEEQ				0	// a true-curve-EQ that uses a resulting EQ-curve without the Crown-Effect
 #define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
 #define FX_USE_MULTIBANDCOMPRESSOR	0	// working multiband-compressor, but configuration in OMC has to be improved
 #define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
