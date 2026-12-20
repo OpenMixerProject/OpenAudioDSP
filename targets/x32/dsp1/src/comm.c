@@ -295,13 +295,16 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				int source = intValues[0];
 
 				if (source == 0) {
-					// MainL/R/Sub does not have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT here as a workaround
-					if ((channel == DSP_BUF_IDX_MAINLEFT) || (channel == DSP_BUF_IDX_MAINLEFT) || (channel == DSP_BUF_IDX_MAINSUB)) {
-						audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][channel][0];
-					}else{
+					// insert = OFF -> connect to own channel
+
+					// only CHANNELS_WITH_FADER have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT on all other channels as a workaround
+					if ((channel >= 1) && (channel <= CHANNELS_WITH_FADER)) {
 						audioBufferInsertSource[channel] = &audioBuffer[TAP_PRE_FADER][channel][0];
+					}else{
+						audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][channel][0];
 					}
 				}else{
+					// insert = ON -> connect to desired audio-source
 					audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][source][0];
 				}
 			}
