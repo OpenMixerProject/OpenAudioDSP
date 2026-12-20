@@ -1,1 +1,1 @@
-#define DSP_VERSION 2.39 
+#define DSP_VERSION 2.40 

@@ -292,20 +292,21 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					return;
 				}
 
+				int channel_1based = channel + 1;
 				int source = intValues[0];
 
 				if (source == 0) {
 					// insert = OFF -> connect to own channel
 
 					// only CHANNELS_WITH_FADER have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT on all other channels as a workaround
-					if ((channel >= 1) && (channel <= CHANNELS_WITH_FADER)) {
-						audioBufferInsertSource[channel] = &audioBuffer[TAP_PRE_FADER][channel][0];
+					if ((channel_1based >= 1) && (channel_1based <= CHANNELS_WITH_FADER)) {
+						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_PRE_FADER][channel_1based][0];
 					}else{
-						audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][channel][0];
+						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][channel_1based][0];
 					}
 				}else{
 					// insert = ON -> connect to desired audio-source
-					audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][source][0];
+					audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][source][0];
 				}
 			}
 			break;
