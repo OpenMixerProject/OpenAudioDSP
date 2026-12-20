@@ -298,11 +298,12 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				if (source == 0) {
 					// insert = OFF -> connect to own channel
 
-					// only CHANNELS_WITH_FADER have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT on all other channels as a workaround
-					if ((channel_1based >= 1) && (channel_1based <= CHANNELS_WITH_FADER)) {
-						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_PRE_FADER][channel_1based][0];
-					}else{
+					// DSP_BUF_IDX_DSP2_FXINS and all channels >= DSP_BUF_IDX_DSP2_AUX have no fader, so we have to use TAP_INPUT instead TAP_PRE_FADER
+					if ( ((channel_1based >= DSP_BUF_IDX_DSP2_FXINS) && (channel_1based <= (DSP_BUF_IDX_DSP2_FXINS + 8))) ||
+							(channel_1based >= DSP_BUF_IDX_DSP2_AUX) ) {
 						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][channel_1based][0];
+					}else{
+						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_PRE_FADER][channel_1based][0];
 					}
 				}else{
 					// insert = ON -> connect to desired audio-source
