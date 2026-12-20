@@ -51,7 +51,7 @@ void audioIoPublishMeters(void) {
 	}
 
 	// VU-meters with input-tappoint
-	for (int i_ch = 0; i_ch < DSP_BUF_IDX_MAINLEFT; i_ch++) {
+	for (int i_ch = 0; i_ch < (DSP_BUF_IDX_MAINLEFT - 1); i_ch++) {
 		const float* x = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
 		float peak = restart ? 0.0f : vu[i_ch];
 
@@ -64,7 +64,7 @@ void audioIoPublishMeters(void) {
 	}
 
 	// VU-meters with post-fader-tappoint
-	for (int i_ch = DSP_BUF_IDX_MAINLEFT; i_ch < (DSP_BUF_CHANNELS - 1); i_ch++) {
+	for (int i_ch = (DSP_BUF_IDX_MAINLEFT - 1); i_ch < (DSP_BUF_CHANNELS - 1); i_ch++) {
 		const float* x = &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL + i_ch][0];
 		float peak = restart ? 0.0f : vu[i_ch];
 
