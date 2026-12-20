@@ -115,6 +115,7 @@ float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES];
 #pragma align 8 // align for 2 floats (SIMD)
 float audioBuffer[TAP_COUNT][DSP_BUF_CHANNELS][SAMPLES_IN_BUFFER];
 const float* audioBufferBusSource[MAX_MIXBUS][MAX_CHAN_FPGA + MAX_DSP2_FXRETURN]; // directs to the desired tappoint of each channel
+const float* audioBufferInsertSource[DSP_BUF_CHANNELS]; // directs to the desired source for insert-point
 
 // Row DSP_BUF_IDX_OFF of TAP_INPUT is never written, so it always contains silence.
 // Unused routings point to it instead of NULL.
@@ -271,6 +272,14 @@ void audioInit(void) {
 			audioBufferBusSource[mixbus][ch] = &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL + ch][0];
 		}
 	}
+	for (int ch = 0; ch < DSP_BUF_CHANNELS; ch++) {
+		// direct all audio-sources to post-fader as default-setting
+		audioBufferInsertSource[ch] = &audioBuffer[TAP_PRE_FADER][ch][0];
+	}
+	// MainL/R/Sub does not have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT here as a workaround
+	audioBufferInsertSource[DSP_BUF_IDX_MAINLEFT]  = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINLEFT][0];
+	audioBufferInsertSource[DSP_BUF_IDX_MAINRIGHT] = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINRIGHT][0];
+	audioBufferInsertSource[DSP_BUF_IDX_MAINSUB]   = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINSUB][0];
 
 	delayLineHead = 0;
 }
@@ -512,7 +521,7 @@ static void audioChannelDynamics(void)
 // [7] channel fader of all 48 channels: TAP_PRE_FADER -> TAP_POST_FADER
 static void audioChannelFader(void)
 {
-	faderProcessBatch(&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
+	faderProcessBatch((float*)audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		dsp.channelVolume, CHANNELS_WITH_FADER);
 }
@@ -543,14 +552,15 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 		faderProcessBatch(&audioBuffer[TAP_PRE_FADER][firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#else
 		(void)busIndex;
-		faderProcessBatch(&audioBuffer[TAP_INPUT][firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		// TODO: implement FX-/AUX-insert: Change TAP_INPUT based on settings from OMC via pointer-array in comm.c
+		faderProcessBatch(audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#endif
 }
 
 // [18] mix busses: every bus is the sum of all 48 channels (pre fader) multiplied with the send-level
 static void audioMixbusSum(void)
 {
-	mixMatrixBusProcess(MAX_MIXBUS, &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
+	mixMatrixBusProcess(MAX_MIXBUS, (float*)audioBufferInsertSource[DSP_BUF_IDX_MIXBUS],
 			MIXBUS_SEND_SOURCES, &audioBufferBusSource[0][0],
 			&mixbusSendVolume[0][0], dsp.mixbusActive);
 }

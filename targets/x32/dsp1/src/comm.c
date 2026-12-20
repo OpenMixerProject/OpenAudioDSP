@@ -80,6 +80,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 	'd' delay (in samples)
 		'i': input-delay
 		'o': output-delay
+	'i' insert-point
 	's' sends to mixbus
 	'm' sends to matrix
 	'g' gate
@@ -285,6 +286,26 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			}
 			break;
 		}
+		case 'i': // set insert-point of individual channels
+			if (valueCount == 1) {
+				if (channel >= DSP_BUF_CHANNELS) {
+					return;
+				}
+
+				int source = intValues[0];
+
+				if (source == 0) {
+					// MainL/R/Sub does not have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT here as a workaround
+					if ((channel == DSP_BUF_IDX_MAINLEFT) || (channel == DSP_BUF_IDX_MAINLEFT) || (channel == DSP_BUF_IDX_MAINSUB)) {
+						audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][channel][0];
+					}else{
+						audioBufferInsertSource[channel] = &audioBuffer[TAP_PRE_FADER][channel][0];
+					}
+				}else{
+					audioBufferInsertSource[channel] = &audioBuffer[TAP_INPUT][source][0];
+				}
+			}
+			break;
 		case 's': // sends to Mixbus
 			if (valueCount == MAX_MIXBUS) {
 				if (channel >= MIXBUS_SEND_SOURCES) {
