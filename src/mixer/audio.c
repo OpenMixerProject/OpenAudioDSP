@@ -273,13 +273,18 @@ void audioInit(void) {
 		}
 	}
 	for (int ch = 0; ch < DSP_BUF_CHANNELS; ch++) {
+
 		// direct all audio-sources to post-fader as default-setting
-		audioBufferInsertSource[ch] = &audioBuffer[TAP_PRE_FADER][ch][0];
+		int tap = TAP_PRE_FADER;
+
+		// on mixbusses use tap input
+		if ((ch >= DSP_BUF_IDX_MIXBUS) && (ch <= DSP_BUF_IDX_MIXBUS + MAX_MIXBUS))
+		{
+			tap = TAP_INPUT;
+		}
+
+		audioBufferInsertSource[ch] = &audioBuffer[tap][ch][0];
 	}
-	// MainL/R/Sub does not have TAP_PRE_FADER at the moment, so we have to switch to TAP_INPUT here as a workaround
-	audioBufferInsertSource[DSP_BUF_IDX_MAINLEFT]  = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINLEFT][0];
-	audioBufferInsertSource[DSP_BUF_IDX_MAINRIGHT] = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINRIGHT][0];
-	audioBufferInsertSource[DSP_BUF_IDX_MAINSUB]   = &audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_MAINSUB][0];
 
 	delayLineHead = 0;
 }

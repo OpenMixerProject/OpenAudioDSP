@@ -295,17 +295,25 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				int channel_1based = channel + 1;
 				int source = intValues[0];
 
-				if (source == 0) {
+				if (source == 0)
+				{
 					// insert = OFF -> connect to own channel
+					int tap = TAP_PRE_FADER;
 
 					// DSP_BUF_IDX_DSP2_FXINS and all channels >= DSP_BUF_IDX_DSP2_AUX have no fader, so we have to use TAP_INPUT instead TAP_PRE_FADER
-					if ( ((channel_1based >= DSP_BUF_IDX_DSP2_FXINS) && (channel_1based <= (DSP_BUF_IDX_DSP2_FXINS + 8))) ||
-							(channel_1based >= DSP_BUF_IDX_DSP2_AUX) ) {
-						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][channel_1based][0];
-					}else{
-						audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_PRE_FADER][channel_1based][0];
+					if (
+							((channel_1based >= DSP_BUF_IDX_MIXBUS) && (channel_1based <= DSP_BUF_IDX_MIXBUS + MAX_MIXBUS)) ||
+							((channel_1based >= DSP_BUF_IDX_DSP2_FXINS) && (channel_1based <= (DSP_BUF_IDX_DSP2_FXINS + MAX_DSP2_FXINSERT))) ||
+							(channel_1based >= DSP_BUF_IDX_DSP2_AUX)
+					   )
+					{
+						tap = TAP_INPUT;
 					}
-				}else{
+
+					audioBufferInsertSource[channel_1based] = &audioBuffer[tap][channel_1based][0];
+				}
+				else
+				{
 					// insert = ON -> connect to desired audio-source
 					audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][source][0];
 				}
