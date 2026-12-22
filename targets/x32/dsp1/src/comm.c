@@ -201,7 +201,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						{
 							dsp.trim[channel] = floatValues[0];
 						}
-						dsp.channelVolumeSet[channel] = floatValues[1];
+						dsp.channelVolumeSet[channel] = floatValues[1]; // channel-fader-volume to TAP_POST_FADER
 						mainSendVolume[0][channel] = floatValues[2]; // to main left
 						mainSendVolume[1][channel] = floatValues[3]; // to main right
 						mainSendVolume[2][channel] = floatValues[4]; // to main sub

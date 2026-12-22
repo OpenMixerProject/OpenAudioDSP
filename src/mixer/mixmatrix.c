@@ -16,6 +16,34 @@
 // cost an additional memory access and pipeline stalls for every single sample. Therefore
 // the loops are swapped compared to mixMatrixMainProcess(): the inner loop runs over the
 // consecutive samples of a source (SIMD), and every pointer is loaded only once per block.
+/*
+void mixMatrixBusProcess(int outputCount, float output[][N],
+                    int inputCount, const float* input[][inputCount],
+                    const float pm gains[], const bool outputActive[]) {
+    for (int o = 0; o < outputCount; o++) {
+        float* restrict out = output[o];
+        memset(out, 0, sizeof(output[o]));
+
+        if ((outputActive != NULL) && !outputActive[o]) {
+            continue;
+        }
+
+        const float pm* restrict gain = &gains[o * inputCount];
+
+        for (int i = 0; i < inputCount; i++) {
+            const float* restrict src = input[o][i];  // eigener Tap-Point je Kanal
+            const float g = gain[i];
+
+            #pragma loop_count(N, N, 2)
+            #pragma vector_for
+            for (int s = 0; s < N; s++) {
+                out[s] += g * src[s];
+            }
+        }
+    }
+}
+*/
+
 void mixMatrixBusProcess(int outputCount, float output[][N],
 					int inputCount, const float* sources[],
 					const float pm gains[], const bool outputActive[]) {
@@ -58,7 +86,6 @@ void mixMatrixBusProcess(int outputCount, float output[][N],
     }
 }
 
-// all sources are POST_FADER
 void mixMatrixMainProcess(float output[][N], float input[][N],
                       const float pm gains[], const bool outputActive[],
                       int outputCount, int inputCount) {
