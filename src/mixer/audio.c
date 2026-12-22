@@ -575,7 +575,7 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 		// no EQ and no compressor: all taps up to the fader contain the sum
 		busCopyInputToTaps(firstRow, count, TAP_PRE_FADER);
 
-		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#endif
 }
 
