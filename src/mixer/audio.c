@@ -234,7 +234,6 @@ const float* audioInsertOffSource(int row)
 	bool hasNoStrip =
 		((row >= DSP_BUF_IDX_DSP2_FXINS) && (row < (DSP_BUF_IDX_DSP2_FXINS + MAX_DSP2_FXINSERT))) ||
 		(row >= DSP_BUF_IDX_DSP2_AUX);
-
 	return &audioBuffer[hasNoStrip ? TAP_INPUT : TAP_PRE_FADER][row][0];
 }
 
@@ -532,7 +531,7 @@ static void audioChannelDynamics(void)
 // [7] channel fader of all 48 channels: TAP_PRE_FADER -> TAP_POST_FADER
 static void audioChannelFader(void)
 {
-	faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
+	faderProcessBatch(&audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		dsp.channelVolume, CHANNELS_WITH_FADER);
 }
@@ -568,14 +567,14 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 			&dsp.busCompressor[busIndex], &dsp.busCompressorState[busIndex], &dsp.busCompressorEnable[busIndex],
 			count, INT32_TO_FLOAT_NORM);
 
-		faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#else
 		(void)busIndex;
 
 		// no EQ and no compressor: all taps up to the fader contain the sum
 		busCopyInputToTaps(firstRow, count, TAP_PRE_FADER);
 
-		faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#endif
 }
 
