@@ -14,6 +14,7 @@ extern const float* audioBufferInsertSource[DSP_BUF_CHANNELS]; // directs to the
 
 // function prototypes
 void audioInit(void);
+const float* audioInsertOffSource(int row); // source of a fader if its insert is switched off
 void audioSmoothVolume(void);
 void audioProcessData(void);
 

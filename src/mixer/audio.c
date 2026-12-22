@@ -39,6 +39,10 @@
 #error "All processing kernels must use the target's audio block size"
 #endif
 
+#if (MIXBUS_SEND_SOURCES % 4) != 0
+#error "mixMatrixBusProcess() needs a multiple of 4 sources"
+#endif
+
 #if DEBUG_COUNT_CYCLES_DETAIL
 #include <cycle_count.h>
 #endif
@@ -78,7 +82,7 @@
 	     [6] compressor (32 ch)                                      -> TAP_PRE_FADER
 	     [7] channel fader (48 ch)                                   -> TAP_POST_FADER
 	          |
-	    [18] mix busses: sum of 48 channels (pre fader)              -> TAP_INPUT
+	    [18] mix busses: sum of 48 channels (individual taps)        -> TAP_INPUT
 	    [19] bus strip: 6-band EQ -> compressor -> fader             -> TAP_PRE_EQ ... TAP_POST_FADER
 	     [9] main L/R/Sub: sum of 48 channels + 16 mix busses (post fader)
 	    [10] bus strip of the main bus
@@ -223,6 +227,17 @@ static void eqSetPassThrough(float pm coeffs[], int bands)
 // initialization
 // =====================================================================================
 
+// Source of a channel/bus fader while its insert is switched off: the own signal.
+// FX-inserts, DSP2-AUX, monitor and talkback have no channel strip, so only TAP_INPUT is valid there.
+const float* audioInsertOffSource(int row)
+{
+	bool hasNoStrip =
+		((row >= DSP_BUF_IDX_DSP2_FXINS) && (row < (DSP_BUF_IDX_DSP2_FXINS + MAX_DSP2_FXINSERT))) ||
+		(row >= DSP_BUF_IDX_DSP2_AUX);
+
+	return &audioBuffer[hasNoStrip ? TAP_INPUT : TAP_PRE_FADER][row][0];
+}
+
 void audioInit(void) {
 	dsp.monitorChannelTapPoint = TAP_PRE_FADER;
 	dsp.monitorMatrixTapPoint = TAP_INPUT;
@@ -273,17 +288,8 @@ void audioInit(void) {
 		}
 	}
 	for (int ch = 0; ch < DSP_BUF_CHANNELS; ch++) {
-
-		// direct all audio-sources to post-fader as default-setting
-		int tap = TAP_PRE_FADER;
-
-		// on mixbusses use tap input
-		if ((ch >= DSP_BUF_IDX_MIXBUS) && (ch <= DSP_BUF_IDX_MIXBUS + MAX_MIXBUS))
-		{
-			tap = TAP_INPUT;
-		}
-
-		audioBufferInsertSource[ch] = &audioBuffer[tap][ch][0];
+		// all inserts are switched off as default-setting
+		audioBufferInsertSource[ch] = audioInsertOffSource(ch);
 	}
 
 	delayLineHead = 0;
@@ -526,7 +532,7 @@ static void audioChannelDynamics(void)
 // [7] channel fader of all 48 channels: TAP_PRE_FADER -> TAP_POST_FADER
 static void audioChannelFader(void)
 {
-	faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
+	faderProcessBatch(&audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		dsp.channelVolume, CHANNELS_WITH_FADER);
 }
@@ -535,20 +541,25 @@ static void audioChannelFader(void)
 // busses: mix busses, main and matrices
 // =====================================================================================
 
+// Copies the sum of "count" busses from TAP_INPUT to all taps from TAP_PRE_EQ up to "lastTap",
+// so that every tappoint of a bus contains valid audio even if a processing stage is not used.
+static void busCopyInputToTaps(int firstRow, int count, int lastTap)
+{
+	for (int tap = TAP_PRE_EQ; tap <= lastTap; tap++) {
+		memcpy(&audioBuffer[tap][firstRow][0], &audioBuffer[TAP_INPUT][firstRow][0],
+			count * sizeof(audioBuffer[0][0]));
+	}
+}
+
 // Bus channel strip for "count" busses starting at audioBuffer row "firstRow":
 //   TAP_INPUT (sum) -> 6-band EQ -> TAP_POST_EQ -> compressor -> TAP_PRE_FADER -> fader -> TAP_POST_FADER
 // busIndex selects the EQ/compressor settings (BUS_INDEX_MIXBUS, _MATRIX or _MAIN).
 static void busStripProcess(int firstRow, int count, int busIndex, const float volumes[])
 {
 	#if BUS_PROCESSING == 1
-		// dont use memcpy over all channels as they might be distributed over the whole audiobuffer when using insert-points!
-		for (int ch = 0; ch < count; ch++) {
-			const int bytes = sizeof(audioBuffer[0][0]);
-
-			// a bus has no input processing: TAP_PRE_EQ = TAP_POST_EQ = sum
-			memcpy(&audioBuffer[TAP_PRE_EQ][firstRow + ch][0], &audioBuffer[TAP_INPUT][firstRow + ch][0], bytes);
-			memcpy(&audioBuffer[TAP_POST_EQ][firstRow + ch][0], &audioBuffer[TAP_INPUT][firstRow + ch][0], bytes);
-		}
+		// A bus has no input processing: TAP_PRE_EQ = TAP_POST_EQ = sum.
+		// TAP_PRE_FADER is always written by the compressor (it copies the signal if it is switched off).
+		busCopyInputToTaps(firstRow, count, TAP_POST_EQ);
 
 		eqProcessBatch(&audioBuffer[TAP_POST_EQ][firstRow], &dsp.busEqActive[busIndex],
 			&peqCoeffs_6BD_EQ[busIndex][0], &dsp.peqStates_6BD_EQ[busIndex][0], count, EQ_6BD_BANDS);
@@ -557,18 +568,23 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 			&dsp.busCompressor[busIndex], &dsp.busCompressorState[busIndex], &dsp.busCompressorEnable[busIndex],
 			count, INT32_TO_FLOAT_NORM);
 
-		faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#else
 		(void)busIndex;
-		faderProcessBatch(audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+
+		// no EQ and no compressor: all taps up to the fader contain the sum
+		busCopyInputToTaps(firstRow, count, TAP_PRE_FADER);
+
+		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#endif
 }
 
-// [18] mix busses: every bus is the sum of all 48 channels (pre fader) multiplied with the send-level
+// [18] mix busses: every bus is the sum of all 48 channels multiplied with the send-level.
+//      Every send has its own tappoint (audioBufferBusSource). The sum is always written to TAP_INPUT.
 static void audioMixbusSum(void)
 {
-	mixMatrixBusProcess(MAX_MIXBUS, (float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[DSP_BUF_IDX_MIXBUS],
-			MIXBUS_SEND_SOURCES, &audioBufferBusSource[0][0], // ignore this warning - we know what we are doing... sometimes :-)
+	mixMatrixBusProcess(MAX_MIXBUS, &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MIXBUS],
+			MIXBUS_SEND_SOURCES, &audioBufferBusSource[0][0],
 			&mixbusSendVolume[0][0], dsp.mixbusActive);
 }
 
