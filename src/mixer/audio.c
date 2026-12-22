@@ -532,7 +532,7 @@ static void audioChannelDynamics(void)
 // [7] channel fader of all 48 channels: TAP_PRE_FADER -> TAP_POST_FADER
 static void audioChannelFader(void)
 {
-	faderProcessBatch(&audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
+	faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_DSPCHANNEL],
 		dsp.channelVolume, CHANNELS_WITH_FADER);
 }
@@ -568,7 +568,7 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 			&dsp.busCompressor[busIndex], &dsp.busCompressorState[busIndex], &dsp.busCompressorEnable[busIndex],
 			count, INT32_TO_FLOAT_NORM);
 
-		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
+		faderProcessBatch((float (*)[SAMPLES_IN_BUFFER])audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#else
 		(void)busIndex;
 
