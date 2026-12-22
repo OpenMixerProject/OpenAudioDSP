@@ -14,6 +14,8 @@ extern "C" {
 
 /* Mix matrix: every output is a weighted sum of all inputs (a mix bus).
  *
+ * mixMatrixMainProcess(): all inputs are consecutive rows of one block.
+ *
  *   output[o][s] = sum over i of gains[o * inputCount + i] * input[i][s]
  *
  * This is a matrix multiplication of the gain matrix [outputCount x inputCount]
@@ -32,8 +34,15 @@ extern "C" {
  * The summation order over the inputs is 0, 1, 2, ... (same as a loop that
  * accumulates one input channel after the other). */
 
+/* mixMatrixBusProcess(): same sum, but every input of every output has its own pointer,
+ * e.g. to select an individual tappoint for each send:
+ *
+ *   output[o][s] = sum over i of gains[o * inputCount + i] * sources[o * inputCount + i][s]
+ *
+ * inputCount must be a multiple of 4. Every source must point to N samples that are
+ * aligned to 2 floats (SIMD) and must not overlap with output. No pointer may be NULL. */
 void mixMatrixBusProcess(int outputCount, float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
-		int inputCount, float* input[][inputCount],
+		int inputCount, const float* sources[],
 		const float pm gains[], const bool outputActive[]);
 
 void mixMatrixMainProcess(float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
