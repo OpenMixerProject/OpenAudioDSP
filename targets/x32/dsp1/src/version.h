@@ -1,1 +1,1 @@
-#define DSP_VERSION 3.23 
+#define DSP_VERSION 3.24 

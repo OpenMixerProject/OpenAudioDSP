@@ -556,9 +556,10 @@ _sumPointersKernel:
 ._sumPointersKernel.end:
 	.type _sumPointersKernel,STT_FUNC;
 
-// void peakKernel(float pm* vu, const float* rows, int count)
+// void peakKernel(float* vu, const float* rows, int count)
 // Updates the peaks of "count" (at least 1) consecutive rows of audioBuffer: vu[i] = max(vu[i], |samples of row i|)
 // ATTENTION: the word after the last peak (vu[count]) is overwritten.
+// While the kernel is running, vu[] contains intermediate values: do not use it with a buffer that is read by a DMA.
 //
 // SIMD calculates four sample pairs per row, so both processing elements contain a part of the peak.
 // Every SIMD store writes two words, so it destroys the old peak of the next row. Therefore this

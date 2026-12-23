@@ -10,8 +10,8 @@ static float pm gain[OUT * SRC + 2];
 static const float* ptr[OUT * SRC + 2];
 static bool active[OUT] = {true, false, true};
 
-extern void peakKernel(float pm* vu, const float* rows, int count);
-static float pm vu[SRC + 1];
+extern void peakKernel(float* vu, const float* rows, int count);
+static float vu[SRC + 1];
 
 static int checkPeaks(void) {
 	int errors = 0;

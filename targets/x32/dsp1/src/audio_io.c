@@ -40,7 +40,15 @@ void audioRxISR(void) {
 
 // Updates the peaks of consecutive rows of audioBuffer: vu[i] = max(vu[i], |samples of row i|), see kernels.s
 // ATTENTION: the word after the last peak (vu[count]) is overwritten.
-extern void peakKernel(float pm* vu, const float* rows, int count);
+extern void peakKernel(float* vu, const float* rows, int count);
+
+// Peaks of all channels. They are not collected directly in spiCommData: peakKernel() writes two
+// words at once, so the next value (behind the last meter: the gain of the gates 1-4) is wrong for
+// some cycles. The SPI-DMA can read at any time and would send these intermediate values to OMC.
+// The additional last word is overwritten by peakKernel().
+#define VU_METERS (DSP_BUF_CHANNELS - 1)
+#pragma align 8
+static float vuPeaks[VU_METERS + 1];
 
 #if FEATURE_GAIN_METERS == 1
 // Gain reduction of all gates and compressors: 8 bit per value (255 = no reduction), four values per word.
@@ -87,13 +95,14 @@ static void updateGainMeters(void)
 // blocks until OMC has read the status data via SPI. Then a new measurement starts.
 // OMC reads the meters every 50 ms, so it gets the peak of these 50 ms
 void audioIoPublishMeters(void) {
-	float pm* vu = &spiCommData[SPI_DATA_VU_DATA_STARTINDEX];
+	float* restrict vu = vuPeaks;
+	float pm* restrict vuSpi = &spiCommData[SPI_DATA_VU_DATA_STARTINDEX];
 
 	// OMC has read the values: start a new measurement period
 	// (if the SPI sets the flag right after this check, the next period is just a bit longer)
 	if (spiStatusSent) {
 		spiStatusSent = false;
-		for (int i = 0; i < (DSP_BUF_CHANNELS - 1); i++) {
+		for (int i = 0; i < VU_METERS; i++) {
 			vu[i] = 0.0f;
 		}
 	}
@@ -105,10 +114,8 @@ void audioIoPublishMeters(void) {
 	peakKernel(vu, &audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSPCHANNEL][0], firstMain);
 	vu[firstMain] = saved;
 
-	// VU-meters with post-fader-tappoint (the word after the last meter belongs to the gain meters)
-	saved = vu[DSP_BUF_CHANNELS - 1];
+	// VU-meters with post-fader-tappoint
 	peakKernel(&vu[firstMain], &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_MAINLEFT][0], DSP_BUF_CHANNELS - DSP_BUF_IDX_MAINLEFT);
-	vu[DSP_BUF_CHANNELS - 1] = saved;
 	#else
 	for (int i_ch = DSP_BUF_IDX_DSPCHANNEL; i_ch < DSP_BUF_CHANNELS; i_ch++) {
 		const float* x = &audioBuffer[(i_ch < DSP_BUF_IDX_MAINLEFT) ? TAP_INPUT : TAP_POST_FADER][i_ch][0];
@@ -120,6 +127,12 @@ void audioIoPublishMeters(void) {
 		vu[i_ch - 1] = peak;
 	}
 	#endif
+
+	// copy only the final values to the transmit data
+	#pragma vector_for
+	for (int i = 0; i < VU_METERS; i++) {
+		vuSpi[i] = vu[i];
+	}
 
 	#if FEATURE_GAIN_METERS == 1
 	updateGainMeters();
