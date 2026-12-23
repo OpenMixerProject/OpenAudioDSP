@@ -28,6 +28,8 @@
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
+#pragma optimize_for_space // runs only at startup or on parameter-changes
+
 fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
 	// code of constructor of baseclass is called first. So add here only effect-specific things
@@ -114,6 +116,7 @@ void fxChorus::rxData(float data[], int len) {
 	_mix = data[8];
 }
 
+#pragma optimize_for_speed
 void fxChorus::process() {
 	if (_startup) {
 		// clear the used SD-RAM

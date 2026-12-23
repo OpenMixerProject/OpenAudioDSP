@@ -7,6 +7,4 @@
 float linearToDb(float linear);
 float dbToLinear(float dB);
 float calcRMS(const float* __restrict src);
-void fxSetPeqCoeffs(int channel, int index, float coeffs[]);
-void fxSmoothCoeffs(void);
 #endif

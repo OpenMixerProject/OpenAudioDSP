@@ -40,6 +40,7 @@ float bufferReadMs(sRingBuffer* ringBuffer, float delayMs, int samplerate) {
 float bufferMovingRms(sRingBuffer* ringBuffer, float in) {
 	float value = in * in;
 
+	float oldest = ringBuffer->buffer[ringBuffer->head]; // read it before it is overwritten
 	ringBuffer->buffer[ringBuffer->head] = value;
 
 	ringBuffer->head++;
@@ -48,7 +49,7 @@ float bufferMovingRms(sRingBuffer* ringBuffer, float in) {
 	}
 
 	// output = output + ((in^2 - oldestValue)/bufferLen)
-	ringBuffer->output = ringBuffer->output + ((value - ringBuffer->buffer[ringBuffer->head]) * ringBuffer->one_over_bufferLen);
+	ringBuffer->output = ringBuffer->output + ((value - oldest) * ringBuffer->one_over_bufferLen);
 
 	return ringBuffer->output;
 }

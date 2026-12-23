@@ -2,6 +2,7 @@
 #define __FXROOMCAL_H_
 
 #include "fxBase.h"
+#include "fft.h"
 
 #if FX_USE_ROOMCAL == 1
 
@@ -129,7 +130,7 @@ class fxRoomCal : public fx {
         // background-calculation
         int _i;								// position within the current phase
         int _k;
-        int _fftHalf, _fftJ, _fftG;
+        sFft _fft;
         unsigned int _seed;
         float _accS, _accD, _accW;
         float _refSum[RC_MAX_MICS];			// mean level of each microphone between 300Hz and 3kHz
@@ -180,7 +181,6 @@ class fxRoomCal : public fx {
         void applyPeqs();
         void background();
         void updateCoeffs();
-        bool fftStep();
         bool bandStep();
         bool lineStep();
         bool findStep();

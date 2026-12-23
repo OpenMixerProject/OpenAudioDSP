@@ -260,12 +260,51 @@ void fxGuitarAmp::rxData(float data[], int len) {
 // the realtime-part is optimized for speed again
 #pragma optimize_for_speed
 
+// Every stage processes a complete block. So each function exists only once in the program-memory
+// (inlining 5 clippers and 11 biquads into one sample-loop needs twice the memory) and the
+// overhead of the calls is distributed over all samples of the block.
+
 // biquad in transposed direct form II, coefficients: b0, b1, b2, -a1, -a2
-static inline float gaBiquad(float x, const float* c, float* st) {
-	float y = (c[0] * x) + st[0];
-	st[0] = (c[1] * x) + (c[3] * y) + st[1];
-	st[1] = (c[2] * x) + (c[4] * y);
-	return y;
+#pragma never_inline
+static void gaBiquad(const float* in, float* out, const float* c, float* st) {
+	float s0 = st[0];
+	float s1 = st[1];
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		float x = in[s];
+		float y = (c[0] * x) + s0;
+		s0 = (c[1] * x) + (c[3] * y) + s1;
+		s1 = (c[2] * x) + (c[4] * y);
+		out[s] = y;
+	}
+	st[0] = s0;
+	st[1] = s1;
+}
+
+// gain with linear ramp
+#pragma never_inline
+static void gaGain(const float* in, float* out, float scale, float gain, float gainStep) {
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		gain += gainStep;
+		out[s] = in[s] * (scale * gain);
+	}
+}
+
+// DC-blocker
+#pragma never_inline
+static void gaDcBlock(float* buf, float* x1, float* y1) {
+	float x = *x1;
+	float y = *y1;
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		float in = buf[s];
+		y = FX_GA_DCBLOCK_COEF * (y + in - x);
+		x = in;
+		buf[s] = y;
+	}
+	*x1 = x;
+	*y1 = y;
 }
 
 // soft-knee-curve (odd function)
@@ -297,112 +336,89 @@ static inline float gaShapeAD(float x, const sGaKnee* k) {
 }
 
 // clipper with 1st-order antiderivative anti-aliasing: y = (F(x) - F(x1)) / (x - x1)
-static inline float gaClip(float x, float* x1, float* F1, const sGaKnee* k) {
-	float y;
-	float F = gaShapeAD(x, k);
-	float dx = x - *x1;
-	if ((x >= k->b) && (*x1 >= k->b)) {
-		y = 1.0f;									// both in positive saturation
-	}else if ((x <= -k->b) && (*x1 <= -k->b)) {
-		y = -1.0f;									// both in negative saturation
-	}else if (fabsf(dx) > FX_GA_ADAA_EPS) {
-		y = (F - *F1) / dx;
-	}else{
-		y = gaShape(0.5f * (x + *x1), k);			// ill-conditioned: use the curve itself
+// The bias shifts the working point (asymmetry), it has a linear ramp, too.
+#pragma never_inline
+static void gaClip(float* buf, float bias, float biasStep, float* lastX, const sGaKnee* k) {
+	float x1 = *lastX;
+	float F1 = gaShapeAD(x1, k); // recalculated every block: the knee may have changed
+
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		bias += biasStep;
+		float x = buf[s] + bias;
+		float y;
+		float F = gaShapeAD(x, k);
+		float dx = x - x1;
+		if ((x >= k->b) && (x1 >= k->b)) {
+			y = 1.0f;									// both in positive saturation
+		}else if ((x <= -k->b) && (x1 <= -k->b)) {
+			y = -1.0f;									// both in negative saturation
+		}else if (fabsf(dx) > FX_GA_ADAA_EPS) {
+			y = (F - F1) / dx;
+		}else{
+			y = gaShape(0.5f * (x + x1), k);			// ill-conditioned: use the curve itself
+		}
+		x1 = x;
+		F1 = F;
+		buf[s] = y;
 	}
-	*x1 = x;
-	*F1 = F;
-	return y;
+
+	*lastX = x1;
 }
 
 void fxGuitarAmp::processChannel(sGaChannel* c, float* in, float* out) {
+	float pre[SAMPLES_IN_BUFFER];
+	float band[SAMPLES_IN_BUFFER];
 	float amp[SAMPLES_IN_BUFFER];
 
 	// linear ramps from the values of the last block to the new targets
 	const float invN = 1.0f / (float)SAMPLES_IN_BUFFER;
-	float g[FX_GA_GAINS];
+	float* g = &c->gainApplied[0];
 	float gStep[FX_GA_GAINS];
 	for (int i = 0; i < FX_GA_GAINS; i++) {
-		g[i] = c->gainApplied[i];
 		gStep[i] = (c->gain[i] - g[i]) * invN;
 	}
 
-	// antiderivatives of the last inputs (recalculated every block: ODD may have changed)
-	float F1[FX_GA_CLIPPERS];
-	F1[FX_GA_CLIP_PRE] = gaShapeAD(c->clipX1[FX_GA_CLIP_PRE], &_kneePre);
-	F1[FX_GA_CLIP_BUZZ] = gaShapeAD(c->clipX1[FX_GA_CLIP_BUZZ], &_kneeBand);
-	F1[FX_GA_CLIP_PUNCH] = gaShapeAD(c->clipX1[FX_GA_CLIP_PUNCH], &_kneeBand);
-	F1[FX_GA_CLIP_CRUNCH] = gaShapeAD(c->clipX1[FX_GA_CLIP_CRUNCH], &_kneeBand);
-	F1[FX_GA_CLIP_POWER] = gaShapeAD(c->clipX1[FX_GA_CLIP_POWER], &c->kneePower);
+	// PREAMP: gain, coupling-highpass, tube
+	gaGain(in, pre, INT32_TO_FLOAT_NORM, g[FX_GA_G_PRE], gStep[FX_GA_G_PRE]);
+	gaBiquad(pre, pre, &c->coeffs[FX_GA_BQ_INPUT][0], &c->states[FX_GA_BQ_INPUT][0]);
+	gaClip(pre, FX_GA_PRE_BIAS, 0.0f, &c->clipX1[FX_GA_CLIP_PRE], &_kneePre);
+	gaDcBlock(pre, &c->dcPreX, &c->dcPreY);
 
-	float dcPreX = c->dcPreX;
-	float dcPreY = c->dcPreY;
-	float dcOutX = c->dcOutX;
-	float dcOutY = c->dcOutY;
-
-	// Step 1: preamp, band-distortion, power-amp and tone
+	// BUZZ / PUNCH / CRUNCH: band-specific distortion
+	// (biquads, gains and clippers of the three bands have consecutive indices)
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		g[FX_GA_G_PRE] += gStep[FX_GA_G_PRE];
-		g[FX_GA_G_BUZZ] += gStep[FX_GA_G_BUZZ];
-		g[FX_GA_G_PUNCH] += gStep[FX_GA_G_PUNCH];
-		g[FX_GA_G_CRUNCH] += gStep[FX_GA_G_CRUNCH];
-		g[FX_GA_G_DRIVE] += gStep[FX_GA_G_DRIVE];
-		g[FX_GA_G_BIAS] += gStep[FX_GA_G_BIAS];
-
-		// PREAMP: gain, coupling-highpass, tube
-		float x = in[s] * (INT32_TO_FLOAT_NORM * g[FX_GA_G_PRE]);
-		x = gaBiquad(x, &c->coeffs[FX_GA_BQ_INPUT][0], &c->states[FX_GA_BQ_INPUT][0]);
-		x = gaClip(x + FX_GA_PRE_BIAS, &c->clipX1[FX_GA_CLIP_PRE], &F1[FX_GA_CLIP_PRE], &_kneePre);
-		float pre = FX_GA_DCBLOCK_COEF * (dcPreY + x - dcPreX);
-		dcPreX = x;
-		dcPreY = pre;
-
-		// BUZZ / PUNCH / CRUNCH: band-specific distortion
-		float lo = gaBiquad(pre, &c->coeffs[FX_GA_BQ_BUZZ][0], &c->states[FX_GA_BQ_BUZZ][0]);
-		float mi = gaBiquad(pre, &c->coeffs[FX_GA_BQ_PUNCH][0], &c->states[FX_GA_BQ_PUNCH][0]);
-		float hi = gaBiquad(pre, &c->coeffs[FX_GA_BQ_CRUNCH][0], &c->states[FX_GA_BQ_CRUNCH][0]);
-		x = gaClip(lo * g[FX_GA_G_BUZZ], &c->clipX1[FX_GA_CLIP_BUZZ], &F1[FX_GA_CLIP_BUZZ], &_kneeBand);
-		x += gaClip(mi * g[FX_GA_G_PUNCH], &c->clipX1[FX_GA_CLIP_PUNCH], &F1[FX_GA_CLIP_PUNCH], &_kneeBand);
-		x += gaClip(hi * g[FX_GA_G_CRUNCH], &c->clipX1[FX_GA_CLIP_CRUNCH], &F1[FX_GA_CLIP_CRUNCH], &_kneeBand);
-
-		// DRIVE / EVEN / ODD: power-amp
-		x = (x * (FX_GA_BAND_SUM * g[FX_GA_G_DRIVE])) + g[FX_GA_G_BIAS];
-		x = gaClip(x, &c->clipX1[FX_GA_CLIP_POWER], &F1[FX_GA_CLIP_POWER], &c->kneePower);
-		float pwr = FX_GA_DCBLOCK_COEF * (dcOutY + x - dcOutX);
-		dcOutX = x;
-		dcOutY = pwr;
-
-		// LOW / HIGH
-		x = gaBiquad(pwr, &c->coeffs[FX_GA_BQ_LOW][0], &c->states[FX_GA_BQ_LOW][0]);
-		amp[s] = gaBiquad(x, &c->coeffs[FX_GA_BQ_HIGH][0], &c->states[FX_GA_BQ_HIGH][0]);
+		amp[s] = 0.0f;
 	}
-
-	// Step 2: cabinet
-	if (c->cabinet) {
-		for (int b = FX_GA_BQ_CAB; b < FX_GA_BIQUADS; b++) {
-			const float* coeffs = &c->coeffs[b][0];
-			float* states = &c->states[b][0];
-			#pragma loop_count(SAMPLES_IN_BUFFER)
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				amp[s] = gaBiquad(amp[s], coeffs, states);
-			}
+	for (int b = 0; b < 3; b++) {
+		gaBiquad(pre, band, &c->coeffs[FX_GA_BQ_BUZZ + b][0], &c->states[FX_GA_BQ_BUZZ + b][0]);
+		gaGain(band, band, 1.0f, g[FX_GA_G_BUZZ + b], gStep[FX_GA_G_BUZZ + b]);
+		gaClip(band, 0.0f, 0.0f, &c->clipX1[FX_GA_CLIP_BUZZ + b], &_kneeBand);
+		#pragma loop_count(SAMPLES_IN_BUFFER)
+		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+			amp[s] += band[s];
 		}
 	}
 
-	// Step 3: LEVEL and limit output to +/-1.0f
-	float level = g[FX_GA_G_LEVEL];
-	float levelStep = gStep[FX_GA_G_LEVEL];
-	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		level += levelStep;
-		out[s] = fclipf(amp[s] * level, 1.0f) * 2147483647.0f;
+	// DRIVE / EVEN / ODD: power-amp
+	gaGain(amp, amp, FX_GA_BAND_SUM, g[FX_GA_G_DRIVE], gStep[FX_GA_G_DRIVE]);
+	gaClip(amp, g[FX_GA_G_BIAS], gStep[FX_GA_G_BIAS], &c->clipX1[FX_GA_CLIP_POWER], &c->kneePower);
+	gaDcBlock(amp, &c->dcOutX, &c->dcOutY);
+
+	// LOW / HIGH and cabinet (consecutive biquads)
+	int last = c->cabinet ? FX_GA_BIQUADS : FX_GA_BQ_CAB;
+	for (int b = FX_GA_BQ_LOW; b < last; b++) {
+		gaBiquad(amp, amp, &c->coeffs[b][0], &c->states[b][0]);
 	}
 
-	c->dcPreX = dcPreX;
-	c->dcPreY = dcPreY;
-	c->dcOutX = dcOutX;
-	c->dcOutY = dcOutY;
+	// LEVEL and limit output to +/-1.0f
+	gaGain(amp, amp, 1.0f, g[FX_GA_G_LEVEL], gStep[FX_GA_G_LEVEL]);
+	#pragma loop_count(SAMPLES_IN_BUFFER)
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		out[s] = fclipf(amp[s], 1.0f) * 2147483647.0f;
+	}
+
 	memcpy(&c->gainApplied[0], &c->gain[0], sizeof(c->gain));
 }
 

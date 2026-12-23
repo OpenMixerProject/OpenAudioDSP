@@ -18,12 +18,15 @@ void systemExternalMemoryInit(void);
 
 void systemPcgInit(void);
 void systemSruInit(void);
-void systemSportInit(void);
 void systemSpdifTxInit(void);
 
 void systemCrash(void);
 
-void audioRxISR(uint32_t iid, void *handlerarg);
+// direct interrupt functions, see interrupts.s
+#pragma interrupt_complete
+void misc0ISR(void);
+#pragma interrupt_complete
+void audioRxISR(void);
 void audioSpdifTxXlrISR(uint32_t iid, void *handlerarg);
 
 #ifdef __cplusplus

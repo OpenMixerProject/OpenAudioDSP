@@ -23,112 +23,136 @@
 
   This file implements a nice Real-Time-Analyzer (RTA) using FFT
   The spectrum will be smoothed to display a nice spectrogram
- */
+
+  Only the 64 values of the display are located in the internal memory. All other buffers are in
+  the external SDRAM and the calculation is distributed over 240 audio-blocks (40ms):
+     32 blocks  copy the last 512 samples and apply the window
+    144 blocks  FFT
+     64 blocks  convert the spectrum to the logarithmic bands of the display
+*/
 
 #include "rta.h"
+#include "fft.h"
+
+#pragma file_attr("prefersMem=internal")
+#pragma optimize_for_space
+
+float pm rta_display[RTA_DISPLAY_BANDS]; // peak-amplitude, full-scale = 2^31
 
 #if USE_RTA == 1
 
-float pm rtaHannWindow[RTA_FFT_SIZE];
-
-#if RTA_FFT_FFT_MODE == 0
-	float fft_input[RTA_FFT_SIZE];
-	complex_float fft_output[RTA_FFT_SIZE];
-	complex_float pm twiddle[RTA_FFT_SIZE_HALF];
-	complex_float temp[RTA_FFT_SIZE];
-	float *tmp = (float*)temp;
-	float rta_rspectrum[RTA_FFT_SIZE_HALF + 1];
-#elif RTA_FFT_FFT_MODE == 1
-	float pm fft_input[RTA_FFT_SIZE];
-	complex_float pm fft_output[RTA_FFT_SIZE_HALF];
-	static float pm rtaLogBin[RTA_DISPLAY_BANDS];
-	float pm rta_display[RTA_DISPLAY_BANDS];
+#if (4 * RTA_FFT_SIZE) > SDRAM_RTA_SIZE
+	#error "RTA_FFT_SIZE is too large for the reserved SDRAM"
 #endif
 
-int head = 0;
+// buffers in the external SDRAM (reserved in app.ldf)
+static float* const rtaWork = (float*)SDRAM_RTA_START;									// complex values of the FFT
+static float* const rtaRing = (float*)(SDRAM_RTA_START + (2 * RTA_FFT_SIZE));	// last input-samples
+static float* const rtaCos = (float*)(SDRAM_RTA_START + (3 * RTA_FFT_SIZE));	// cos(2 * pi * i / N)
 
-void rtaInit() {
-	gen_hanning(&rtaHannWindow[0], 1, RTA_FFT_SIZE); // pointer to array, a (Window-spacing), N (Window-Length)
+enum eRtaPhase { RTA_WINDOW, RTA_FFT, RTA_DISPLAY };
+static eRtaPhase rtaPhase;
+static sFft rtaFft;
+static int rtaPos;			// position within the current phase
+static int rtaRingPos;		// next position to write, points to the oldest sample
+static int rtaRingStart;	// first sample of the current calculation
+static int rtaBin;			// next FFT-bin for the display
+static float rtaExp;		// logarithmic distribution of the bands
 
-	#if RTA_FFT_FFT_MODE == 0
-		twidfft(twiddle, RTA_FFT_SIZE);
-	#elif RTA_FFT_FFT_MODE == 1
-		const float k = 0.07f;
-		const float denom = 1.0f / (expf(k * (float)(RTA_DISPLAY_BANDS - 1)) - 1.0f);
-		for (int i = 0; i < RTA_DISPLAY_BANDS; i++) {
-			rtaLogBin[i] = (float)(RTA_FFT_SIZE_HALF - 1) * (expf(k * (float)i) - 1.0f) * denom;
-		}
-	#endif
+void rtaInit(void) {
+	for (int i = 0; i <= (RTA_FFT_SIZE / 2); i++) {
+		rtaCos[i] = cosf((2.0f * M_PI / (float)RTA_FFT_SIZE) * (float)i);
+	}
+	for (int i = 0; i < RTA_FFT_SIZE; i++) {
+		rtaRing[i] = 0.0f;
+	}
+	for (int i = 0; i < RTA_DISPLAY_BANDS; i++) {
+		rta_display[i] = 0.0f;
+	}
+	rtaRingPos = 0;
+	rtaRingStart = 0;
+	rtaPos = 0;
+	rtaPhase = RTA_WINDOW;
 }
 
-void rtaProcess(float* __restrict inBuf) {
-	memcpy(&fft_input[head], &inBuf[0], SAMPLES_IN_BUFFER * sizeof(float));
-	head += SAMPLES_IN_BUFFER;
+// power of a single FFT-bin
+static float rtaPower(int bin) {
+	const float* z = &rtaWork[2 * fftBitReverse(bin, RTA_FFT_SIZE)];
+	float re = z[0];
+	float im = z[1];
+	return re * re + im * im;
+}
 
-	// RTA_FFT_SIZE (1024) samples -> every 21ms the FFT will be calculated
-	if (head >= RTA_FFT_SIZE) {
-		// apply hann-window
-		vecvmltf(&fft_input[0], &rtaHannWindow[0], &fft_input[0], RTA_FFT_SIZE);
+void rtaProcess(const float* inBuf) {
+	// the ring-buffer always contains the last RTA_FFT_SIZE samples
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		rtaRing[rtaRingPos + s] = inBuf[s];
+	}
+	rtaRingPos = (rtaRingPos + SAMPLES_IN_BUFFER) & (RTA_FFT_SIZE - 1);
 
-		// perform FFT
-		#if RTA_FFT_FFT_MODE == 0
-			rfft(&fft_input[0], tmp, &fft_output[0], twiddle, 1, RTA_FFT_SIZE);
-			fft_magnitude(fft_output, rta_rspectrum, RTA_FFT_SIZE, 2);
-		#elif RTA_FFT_FFT_MODE == 1
-			#if RTA_FFT_SIZE == 1024
-				rfft1024(&fft_input[0], &fft_output[0]);
-			#elif RTA_FFT_SIZE == 512
-				rfft512(&fft_input[0], &fft_output[0]);
-			#elif RTA_FFT_SIZE == 256
-				rfft256()&fft_input[0], &fft_output[0]);
-			#elif RTA_FFT_SIZE == 128
-				rfft128(&fft_input[0], &fft_output[0]);
-			#elif RTA_FFT_SIZE == 64
-				rfft64(&fft_input[0], &fft_output[0]);
-			#endif
-			// Reuse the FFT input buffer after the transform.
-			fft_magnitude(&fft_output[0], &fft_input[0], RTA_FFT_SIZE, 1);
+	switch (rtaPhase) {
+		case RTA_WINDOW:
+			// Hann-window. This phase reads faster than the input writes, so the frame is consistent
+			if (rtaPos == 0) {
+				rtaRingStart = rtaRingPos;
+			}
+			for (int i = 0; i < RTA_SAMPLES; i++) {
+				int t = (rtaPos <= (RTA_FFT_SIZE / 2)) ? rtaPos : (RTA_FFT_SIZE - rtaPos);
+				rtaWork[2 * rtaPos] = rtaRing[(rtaRingStart + rtaPos) & (RTA_FFT_SIZE - 1)] * (0.5f - 0.5f * rtaCos[t]);
+				rtaWork[2 * rtaPos + 1] = 0.0f;
+				rtaPos++;
+			}
+			if (rtaPos >= RTA_FFT_SIZE) {
+				fftStart(&rtaFft, RTA_FFT_SIZE);
+				rtaPhase = RTA_FFT;
+			}
+			break;
 
-			// Interpolate the spectrum onto the logarithmic display bands.
-			float attack = 0.8f;
-			float release = 0.3f;
+		case RTA_FFT:
+			if (fftStep(&rtaFft, rtaWork, rtaCos, RTA_BUTTERFLIES)) {
+				rtaPos = 0;
+				rtaBin = 0;
+				rtaExp = 1.0f; // = exp(k * band)
+				rtaPhase = RTA_DISPLAY;
+			}
+			break;
 
-			#pragma loop_count(RTA_DISPLAY_BANDS)
-			for (int i = 0; i < RTA_DISPLAY_BANDS; i++) {
-				float logIndex = rtaLogBin[i];
+		case RTA_DISPLAY:
+			{
+				// Step 1: get the value of a single band
+				// bin = (N/2 - 1) * (exp(k * band) - 1) / (exp(k * (bands - 1)) - 1) with k = 0.07
+				const float scale = (float)((RTA_FFT_SIZE / 2) - 1) * (1.0f / 81.2694638f); // exp(0.07 * 63) - 1
+				float index = scale * (rtaExp - 1.0f);
+				rtaExp *= 1.0725081813f; // exp(0.07)
 
-				// security check for all arrays
-				int idxLo = (int)logIndex;
-				if (idxLo < 0) idxLo = 0;
-				int idxHi = idxLo + 1;
+				int bin = (int)index;
+				if (bin > ((RTA_FFT_SIZE / 2) - 2)) bin = (RTA_FFT_SIZE / 2) - 2;
 
-				// limit to the array-borders
-				if (idxHi >= RTA_FFT_SIZE_HALF) {
-					idxHi = RTA_FFT_SIZE_HALF - 1;
-					idxLo = idxHi - 1;
-					if(idxLo < 0) idxLo = 0;
+				// linear interpolation between two bins (several bands per bin at low frequencies)
+				float low = sqrtf(rtaPower(bin));
+				float target = low + (index - (float)bin) * (sqrtf(rtaPower(bin + 1)) - low);
+
+				// at high frequencies each band covers several bins: take the maximum of all bins since
+				// the last band, otherwise a tone between two bands would not be displayed
+				float power = 0.0f;
+				for (; rtaBin < bin; rtaBin++) {
+					float binPower = rtaPower(rtaBin);
+					if (binPower > power) power = binPower;
 				}
-
-				float frac = logIndex - (float)idxLo;
-
-				// linear interpolation between two Bins
-				float targetVal = fft_input[idxLo] + frac * (fft_input[idxHi] - fft_input[idxLo]);
+				rtaBin = bin + 1;
+				if (power > (target * target)) target = sqrtf(power);
 
 				// Step 2: temporal smoothing of the amplitude (ballistic optimization to smooth the spectrum)
-				if (targetVal > rta_display[i]) {
-					rta_display[i] += attack * (targetVal - rta_display[i]);
-				} else {
-					rta_display[i] += release * (targetVal - rta_display[i]);
-				}
+				float diff = (target * (2.0f / (float)RTA_FFT_SIZE)) - rta_display[rtaPos];
+				rta_display[rtaPos] += ((diff > 0.0f) ? 0.95f : 0.7f) * diff;
+				rtaPos++;
 			}
-		#endif
-
-		// reset head for next read
-		head = 0;
+			if (rtaPos >= RTA_DISPLAY_BANDS) {
+				rtaPos = 0;
+				rtaPhase = RTA_WINDOW;
+			}
+			break;
 	}
 }
 
-#else
-	// stay compatible to OMC
-	float pm rta_display[RTA_DISPLAY_BANDS];
 #endif

@@ -1,13 +1,22 @@
-# CCES simulator test status
+# Tests in the ADSP-21371 simulator
 
-No ADSP-21371 instruction-set simulator is installed with the available CCES
-2.12.1 installation. The installation contains `adi_securebootsim.exe`, which
-simulates secure-boot packaging rather than SHARC instruction execution; it
-cannot run DSP1 or DSP2 DXE files. Consequently, no CCES simulator cycle or
-runtime result is available.
+CCES 2.12.1 contains an instruction-set simulator (`CCES_runner.exe`). The scripts link a test program with
+the complete DSP software and the original `app.ldf` and run it on a Windows PC, no hardware is needed:
 
-The DSP2 Release build does compile the memory-layout assertions in
-`dsp2/src/defines.h` with SHARC compiler 8.16.1.0. Runtime address coverage,
-including the old failing calculation and all eight corrected slot ranges, is
-provided by `../host/src/test_dsp2_memory_layout.cpp` on the host. This is not
-claimed as simulator or hardware execution.
+    python run_dsp1_sim.py test_mixmatrix      # assembler kernels of the mixing matrix and the peak meters
+    python run_dsp1_sim.py test_eq             # biquad kernel compared with biquad_trans() of ADI
+    python run_dsp1_sim.py test_dynamics       # dynamics kernel compared with the C reference
+    python run_dsp1_sim.py test_engine -DPART=1    # complete engine with all commands (PART=1, 2, 3)
+    python run_dsp1_sim.py bench_dsp1          # cycles per block for different configurations
+
+    python run_dsp2_sim.py test_interrupts -DFX_USE_REVERB=0 -DFX_USE_ROOMCAL=0 -DFX_USE_GUITARAMP=0
+    python run_dsp2_sim.py bench_fx -DFX_USE_REVERB=0 -DFX_USE_DEFEEDBACK=0 -DFX_USE_ROOMCAL=0
+    python run_dsp2_sim.py bench_rta -DFX_USE_REVERB=0 -DFX_USE_DEFEEDBACK=0 -DFX_USE_ROOMCAL=0
+
+printf() needs a lot of memory, so some effects of DSP2 have to be disabled for the tests.
+`bench_fx` prints a checksum of the output: compare two versions with the environment variable `SIM_REPO`.
+
+Limits: the simulator does not model the wait states of the SDRAM and hangs when the SPORT-DMA is enabled.
+The real load of effects with SDRAM buffers (reverb, delay, chorus, RTA) is therefore higher.
+
+`run_sim_tests.sh` and `../host2` are older tests that use the previous directory layout.

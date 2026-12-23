@@ -16,7 +16,8 @@ bool spiRxDataAvailable(void);
 bool spiRxCheckOverflow(void);
 void spiDmaBegin(unsigned int* buffer, int len, bool receive);
 void spiDmaEnd(void);
-void spiISR(int sig);
+#pragma interrupt_complete
+void spiISR(void); // see interrupts.s
 void spiProcessRxData(void);
 
 #endif

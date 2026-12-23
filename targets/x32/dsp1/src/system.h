@@ -13,6 +13,11 @@ void systemPllInit(void);
 void systemExternalMemoryInit(void);
 void systemSruInit(void);
 void systemSportInit(void);
-void audioRxISR(uint32_t iid, void *handlerarg);
+
+// direct interrupt functions, see interrupts.s
+#pragma interrupt_complete
+void misc0ISR(void);
+#pragma interrupt_complete
+void audioRxISR(void);
 
 #endif

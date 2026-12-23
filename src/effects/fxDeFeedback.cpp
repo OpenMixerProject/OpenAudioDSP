@@ -73,6 +73,7 @@
 // 10*log10(P) of a full-scale sine with Hann-window: |X| = N/4 -> P = (N/4)^2
 #define DFB_FULLSCALE_DB      (20.0f * 2.40823997f)  // 20*log10(256) = 48.165dB for N = 1024
 
+#pragma optimize_for_space
 fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
 	// code of constructor of baseclass is called first. So add here only effect-specific things
@@ -160,7 +161,7 @@ void fxDeFeedback::rxData(float data[], int len) {
 	float bw = data[2];
 	if (bw < 0.02f) bw = 0.02f;
 	if (bw > 0.5f) bw = 0.5f;
-	float p = powf(2.0f, bw);
+	float p = expf(bw * 0.69314718f);
 	_Q = sqrtf(p) / (p - 1.0f);
 
 	_numFilters = (int)data[3];
@@ -199,6 +200,8 @@ void fxDeFeedback::rxData(float data[], int len) {
 float fxDeFeedback::powToDb(float p) {
 	return 10.0f * log10f(p + 1e-20f) - DFB_FULLSCALE_DB;
 }
+
+#pragma optimize_for_speed
 
 // ===========================================================================
 // analysis: Hann-window + packing of 2 real samples into one complex value
@@ -278,6 +281,9 @@ void fxDeFeedback::unpackPower(int kStart, int kEnd) {
 	}
 }
 
+// The following functions run only once per analysis-frame or on changes: small code is more important
+#pragma optimize_for_space
+
 // ===========================================================================
 // peak-picking: local maxima with sufficient peak-to-neighbour ratio
 // ===========================================================================
@@ -287,9 +293,9 @@ void fxDeFeedback::findPeaks() {
 	{
 		// DFB_MIN_LEVEL_DB as power-value
 		float db = DFB_MIN_LEVEL_DB + DFB_FULLSCALE_DB;
-		minPow = powf(10.0f, db * 0.1f);
+		minPow = helperFcn_pow10(db * 0.1f);
 	}
-	float pnprLin = powf(10.0f, DFB_MIN_PNPR_DB * 0.1f);
+	float pnprLin = helperFcn_pow10(DFB_MIN_PNPR_DB * 0.1f);
 
 	_numCand = 0;
 	for (int k = _kMin; k <= _kMax; k++) {
@@ -775,6 +781,9 @@ void fxDeFeedback::analysisStep() {
 	_phase++;
 	if (_phase >= DFB_HOP_BLOCKS) _phase = 0;
 }
+
+// the realtime-part is optimized for speed again
+#pragma optimize_for_speed
 
 // ===========================================================================
 // main audio-function (every SAMPLES_IN_BUFFER samples)

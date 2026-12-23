@@ -4,6 +4,7 @@
 #include "defines.h"
 #include "math.h"
 
+float helperFcn_pow10(float x);
 float helperFcn_db2lin(float db);
 float helperFcn_lin2db(float lin);
 void helperFcn_calcBiquadCoeffs(int type, float frequency, float Q, float gain, float peqCoeffs[], float samplerate);

@@ -30,6 +30,7 @@ static void test_processing(void) {
     float input[5][OPENAUDIODSP_FADER_BLOCK_SAMPLES];
     float original[5][OPENAUDIODSP_FADER_BLOCK_SAMPLES];
     float output[5][OPENAUDIODSP_FADER_BLOCK_SAMPLES];
+    const float* const sources[3] = {input[1], input[2], input[3]};
     const float gains[] = {17.0f, 0.5f, -2.0f, 0.0f, 29.0f};
 
     for (int channel = 0; channel < 5; channel++) {
@@ -41,7 +42,7 @@ static void test_processing(void) {
     memcpy(original, input, sizeof(input));
 
     /* Odd active count and nonzero offsets exercise batch/stride independence. */
-    faderProcessBatch(&input[1], &output[1], &gains[1], 3);
+    faderProcessBatch(sources, &output[1], &gains[1], 3);
     assert(memcmp(original, input, sizeof(input)) == 0);
     for (int sample = 0; sample < OPENAUDIODSP_FADER_BLOCK_SAMPLES; sample++) {
         assert(output[0][sample] == -777.0f && output[4][sample] == -777.0f);
@@ -51,7 +52,7 @@ static void test_processing(void) {
     }
 
     /* In-place batches must have the same output as disjoint buffers. */
-    faderProcessBatch(&input[1], &input[1], &gains[1], 3);
+    faderProcessBatch(sources, &input[1], &gains[1], 3);
     assert(memcmp(&input[1], &output[1], 3 * sizeof(input[0])) == 0);
     assert(memcmp(&input[0], &original[0], sizeof(input[0])) == 0);
     assert(memcmp(&input[4], &original[4], sizeof(input[0])) == 0);

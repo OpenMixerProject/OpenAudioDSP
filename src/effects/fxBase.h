@@ -29,6 +29,11 @@ class fx {
 		virtual void rxData(float data[], int len) = 0;
 		virtual fxType getType() = 0;
 		virtual ~fx(); // destructor
+
+		// Allocation without C++ exceptions: "new" returns NULL if the heap is full (the slot stays empty).
+		// The operator of the library would stop the DSP and needs much more program-memory.
+		static void* operator new(size_t size) throw() { return malloc(size); }
+		static void operator delete(void* ptr) { free(ptr); }
 	protected:
 		bool _startup;
 		int _fxSlot;

@@ -422,3 +422,19 @@ void systemSportInit() {
 	*pSPCTL6 |= SPEN_A | SPEN_B;
 	*pSPCTL7 |= SPEN_A | SPEN_B;
 }
+
+// ISR is called once on first falling edge of FrameSync
+#pragma interrupt_complete
+void misc0ISR(void)
+{
+	systemSportInit();
+
+	// make sure, that this ISR is called only once
+	sysreg_bit_clr(sysreg_IMASK, P0I);
+}
+
+// The runtime startup code calls adi_osal_Init() of the ADI operating-system-abstraction-layer.
+// It is only needed for adi_int_InstallHandler(), which is not used here (see interrupts.s).
+int adi_osal_Init(void) {
+	return 0;
+}

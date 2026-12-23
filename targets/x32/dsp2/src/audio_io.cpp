@@ -7,7 +7,7 @@
 static volatile int spdifSamplePointer = 0;
 static volatile bool spdifLeftChannel = true;
 int audioBufferOffset = 0;
-bool bufferSwitch = false;
+volatile bool bufferSwitch = false; // changed by audioRxISR()
 int pm audioRxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE] = {0};
 int pm audioTxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE] = {0};
 int pm audioLinuxRxBuf[BUFFER_COUNT * BUFFER_SIZE_I2S] = {0};
@@ -54,7 +54,9 @@ void audioIoBeginBlock(void) {
 	spdifLeftChannel = true;
 }
 
-void audioRxISR(uint32_t iid, void *handlerarg) {
+// direct interrupt function, see interrupts.s
+#pragma interrupt_complete
+void audioRxISR(void) {
 	if (audioProcessing) {
 		audioGlitchCounter++;
 		systemCrash();

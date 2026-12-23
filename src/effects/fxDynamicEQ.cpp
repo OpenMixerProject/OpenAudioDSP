@@ -28,6 +28,8 @@
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
+#pragma optimize_for_space // runs only at startup or on parameter-changes
+
 fxDynamicEQ::fxDynamicEQ(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
 	// code of constructor of baseclass is called first. So add here only effect-specific things
@@ -158,6 +160,7 @@ void fxDynamicEQ::rxData(float data[], int len) {
 	_deq[band].coeffsDirty = 1;
 }
 
+#pragma optimize_for_speed
 void fxDynamicEQ::process() {
 	// this function is called every "SAMPLES_IN_BUFFER"-samples
 	// so the calling-interval is SAMPLERATE / SAMPLES_IN_BUFFER

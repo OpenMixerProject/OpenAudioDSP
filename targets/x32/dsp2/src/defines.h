@@ -2,23 +2,49 @@
 #define DEFINES_H_
 
 // this is the "general-purpose"-configuration with most of the effect-plugins
+#ifndef FX_USE_REVERB
 #define FX_USE_REVERB				1
+#endif
+#ifndef FX_USE_DYNAMICEQ
 #define FX_USE_DYNAMICEQ			1
+#endif
+#ifndef FX_USE_GUITARAMP
 #define FX_USE_GUITARAMP			1	// GuitarAmp with Cabinet-emulation and more Guitar-stuff
+#endif
+#ifndef FX_USE_DEFEEDBACK
 #define FX_USE_DEFEEDBACK			1	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+#endif
+#ifndef FX_USE_ROOMCAL
 #define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
+#endif
 
 // special functions
+#ifndef FX_USE_TRUEEQ
 #define FX_USE_TRUEEQ				0	// a true-curve-EQ that uses a resulting EQ-curve without the Crown-Effect
+#endif
+#ifndef FX_USE_UPMIXER
 #define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+#endif
+#ifndef FX_USE_MULTIBANDCOMPRESSOR
 #define FX_USE_MULTIBANDCOMPRESSOR	0	// working multiband-compressor, but configuration in OMC has to be improved
+#endif
+#ifndef FX_USE_OVERDRIVE
 #define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
+#endif
+#ifndef FX_USE_DEFEEDBACK_LIGHT
 #define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
+#endif
+#ifndef FX_USE_MATRIXUPMIXER
 #define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
+#endif
 
 // special functions are for testing-purposes and will be removed in a future release
+#ifndef USE_SPECIAL_UPMIXER
 #define USE_SPECIAL_UPMIXER			0	// 0=regular DSP-mode, 1=Sepcial Upmixer #1 (Sebastian Kraft), 2=Special Upmixer #2 (Claude Opus 5.5) | enables a stereo-decompositing and 5.1-surround-upmixing effect (all other effects will be disabled)
-#define USE_RTA						0
+#endif
+#ifndef USE_RTA
+#define USE_RTA						1	// Real-Time-Analyzer for the Meter-page of OMC (uses 220 instructions, all buffers are in the SDRAM)
+#endif
 
 // DSP2 receives 24 Audio-channels from DSP1
 // Channel 1-8		-> FX Sends 1-8
@@ -63,6 +89,8 @@
 #define USE_SPI_TXD_MODE		2 // 0 = CoreWrite, 1 = DMA Single, 2 = DMA-Chaining
 
 #define SDRAM_START  			0x04000000	// start address (in words) of SDRAM on Bank1 (nMS1)
+#define SDRAM_RTA_START			0x0407F000	// buffers of the RTA. The linker does not use this area (see mem_sdram_data in app.ldf)
+#define SDRAM_RTA_SIZE			0x1000		// 4096 words
 #define SDRAM_AUDIO_START  		0x04080000	// start address (in words) of audio-data in SDRAM on Bank1 (nMS1)
 #define SDRAM_AUDIO_SIZE_BYTE	(14 * 1024 * 1024)	// we are using 1MB for external program-code, 1MB for system-data and remaining 14MB for audio-data
 // we are slicing the external 16MB SDRAM into parts for each effect-slot

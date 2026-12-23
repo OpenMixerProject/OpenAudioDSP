@@ -25,22 +25,20 @@
 #include "audio.h"
 #include "audio_io.h"
 #include "fx.h"
-#include "openaudiodsp/compressor.h"
+#include "openaudiodsp/dynamics.h"
 #include "openaudiodsp/eq.h"
 #include "openaudiodsp/fader.h"
-#include "openaudiodsp/gate.h"
 #include "openaudiodsp/mixmatrix.h"
 
-#if (SAMPLES_IN_BUFFER != OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES) || \
+#if (SAMPLES_IN_BUFFER != OPENAUDIODSP_DYNAMICS_BLOCK_SAMPLES) || \
     (SAMPLES_IN_BUFFER != OPENAUDIODSP_EQ_BLOCK_SAMPLES) || \
     (SAMPLES_IN_BUFFER != OPENAUDIODSP_FADER_BLOCK_SAMPLES) || \
-    (SAMPLES_IN_BUFFER != OPENAUDIODSP_GATE_BLOCK_SAMPLES) || \
     (SAMPLES_IN_BUFFER != OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES)
 #error "All processing kernels must use the target's audio block size"
 #endif
 
-#if (MIXBUS_SEND_SOURCES % 4) != 0
-#error "mixMatrixBusProcess() needs a multiple of 4 sources"
+#if ((MIXBUS_SEND_SOURCES % 2) != 0) || ((MATRIX_SEND_SOURCES % 2) != 0) || ((MAIN_SEND_SOURCES % 2) != 0)
+#error "the mix matrix kernels need an even number of sources"
 #endif
 
 #if DEBUG_COUNT_CYCLES_DETAIL
@@ -76,7 +74,7 @@
 	     [1] receive: deinterleave TDM, int -> float, trim         -> TAP_INPUT
 	          |
 	     [2] input routing + input delay (SDRAM only if delay > 0)  -> TAP_PRE_EQ
-	     [3] lowcut (40 ch)
+	     [3] lowcut 6-24 dB/oct (40 ch)
 	     [4] gate (32 ch)
 	     [5] 4-band EQ (40 ch + 8 FX returns)                        -> TAP_POST_EQ
 	     [6] compressor (32 ch)                                      -> TAP_PRE_FADER
@@ -86,7 +84,7 @@
 	    [19] bus strip: 6-band EQ -> compressor -> fader             -> TAP_PRE_EQ ... TAP_POST_FADER
 	     [9] main L/R/Sub: sum of 48 channels + 16 mix busses (post fader)
 	    [10] bus strip of the main bus
-	    [12] matrices: sum of mix busses + main, bus strip
+	    [12] 6 matrices: sum of 16 mix busses + main L/R/Sub (individual taps), bus strip
 	    [13] monitoring / solo
 	    [14] output routing + output delay, interleave TDM           -> FPGA / DSP2
 	    [15] VU-meter values for the SPI
@@ -112,6 +110,14 @@ float pm peqCoeffs_4BD_EQ[CHANNELS_WITH_4BD_EQ][5 * EQ_4BD_BANDS];
 float pm peqCoeffs_6BD_EQ[CHANNELS_WITH_6BD_EQ][5 * EQ_6BD_BANDS];
 #pragma align 8
 float pm mixbusSendVolume[MAX_MIXBUS][MIXBUS_SEND_SOURCES];
+#if FEATURE_LOWCUT_SLOPES == 1
+#pragma align 8
+float pm lowcutCoeffs[CHANNELS_WITH_LOWCUT][10];
+#endif
+#if DEBUG_DISABLE_MATRIX == 0
+#pragma align 8
+float pm matrixSendVolume[MAX_MATRIX][MATRIX_SEND_SOURCES];
+#endif
 #pragma align 8
 float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES];
 
@@ -119,6 +125,9 @@ float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES];
 #pragma align 8 // align for 2 floats (SIMD)
 float audioBuffer[TAP_COUNT][DSP_BUF_CHANNELS][SAMPLES_IN_BUFFER];
 const float* audioBufferBusSource[MAX_MIXBUS][MAX_CHAN_FPGA + MAX_DSP2_FXRETURN]; // directs to the desired tappoint of each channel
+#if DEBUG_DISABLE_MATRIX == 0
+const float* audioBufferMatrixSource[MAX_MATRIX][MATRIX_SEND_SOURCES]; // directs to the desired tappoint of each bus
+#endif
 const float* audioBufferInsertSource[DSP_BUF_CHANNELS]; // directs to the desired source for insert-point
 
 // Row DSP_BUF_IDX_OFF of TAP_INPUT is never written, so it always contains silence.
@@ -157,6 +166,20 @@ static inline void copyBlock(float* dst, const float* src)
 	}
 }
 
+// copies consecutive rows, one cycle per word (memcpy() needs four)
+static void copyRows(float dst[][SAMPLES_IN_BUFFER], float src[][SAMPLES_IN_BUFFER], int rows)
+{
+	const float* restrict s = &src[0][0];
+	float* restrict d = &dst[0][0];
+	const int count = rows * SAMPLES_IN_BUFFER;
+
+	#pragma loop_count(8, 1024, 8)
+	#pragma vector_for
+	for (int i = 0; i < count; i++) {
+		d[i] = s[i];
+	}
+}
+
 static inline void clearBlock(float* dst)
 {
 	#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
@@ -173,16 +196,6 @@ static inline void addBlock(float* restrict acc, const float* restrict src)
 	#pragma vector_for
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		acc[s] += src[s];
-	}
-}
-
-// acc += gain * src
-static inline void addBlockScaled(float* restrict acc, const float* restrict src, float gain)
-{
-	#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
-	#pragma vector_for
-	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-		acc[s] += gain * src[s];
 	}
 }
 
@@ -223,6 +236,18 @@ static void eqSetPassThrough(float pm coeffs[], int bands)
 	}
 }
 
+void audioResetEq4(int channel)
+{
+	eqSetPassThrough(&peqCoeffs_4BD_EQ[channel][0], EQ_4BD_BANDS);
+	memset(&dsp.peqStates_4BD_EQ[channel][0], 0, sizeof(dsp.peqStates_4BD_EQ[0]));
+}
+
+void audioResetEq6(int bus)
+{
+	eqSetPassThrough(&peqCoeffs_6BD_EQ[bus][0], EQ_6BD_BANDS);
+	memset(&dsp.peqStates_6BD_EQ[bus][0], 0, sizeof(dsp.peqStates_6BD_EQ[0]));
+}
+
 // =====================================================================================
 // initialization
 // =====================================================================================
@@ -237,9 +262,15 @@ const float* audioInsertOffSource(int row)
 	return &audioBuffer[hasNoStrip ? TAP_INPUT : TAP_PRE_FADER][row][0];
 }
 
+// Key source of a gate while no other signal is selected: the own channel
+const float* audioGateKeyOffSource(int channel)
+{
+	return &audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL + channel][0];
+}
+
 void audioInit(void) {
 	dsp.monitorChannelTapPoint = TAP_PRE_FADER;
-	dsp.monitorMatrixTapPoint = TAP_INPUT;
+	dsp.monitorMatrixTapPoint = TAP_PRE_FADER;
 	dsp.monitorMainTapPoint = TAP_POST_FADER;
 	dsp.monitorVolume = 1.0f;
 
@@ -258,28 +289,46 @@ void audioInit(void) {
 	}
 	for (int ch = 0; ch < CHANNELS_WITH_LOWCUT; ch++) {
 		dsp.lowcutEnable[ch] = false;
+		#if FEATURE_LOWCUT_SLOPES == 1
+		eqSetPassThrough(&lowcutCoeffs[ch][0], 2);
+		#endif
 	}
+	dynamicsInit(dsp.gate, dsp.gateEnable, MAX_CHAN_FULLFEATURED);
+	dynamicsInit(dsp.compressor, dsp.compressorEnable, MAX_CHAN_FULLFEATURED);
+	#if FEATURE_GATE_KEYSOURCE == 1
 	for (int ch = 0; ch < MAX_CHAN_FULLFEATURED; ch++) {
-		dsp.dspChannelGate[ch].value_enable = false;
-		dsp.gateState[ch].envelope = 1.0f;
-		dsp.gateState[ch].holdTimer = 0;
-		dsp.compressorEnable[ch] = false;
-		dsp.compressorState[ch].envelope = 1.0f;
-		dsp.compressorState[ch].holdTimer = 0;
+		dsp.gateKeySource[ch] = audioGateKeyOffSource(ch);
 	}
+	#endif
 	for (int ch = 0; ch < CHANNELS_WITH_4BD_EQ; ch++) {
 		dsp.eqActive[ch] = false;
-		eqSetPassThrough(&peqCoeffs_4BD_EQ[ch][0], EQ_4BD_BANDS);
+		audioResetEq4(ch);
 	}
 
 	// busses: EQ and compressor are switched off
 	for (int bus = 0; bus < CHANNELS_WITH_6BD_EQ; bus++) {
 		dsp.busEqActive[bus] = false;
-		eqSetPassThrough(&peqCoeffs_6BD_EQ[bus][0], EQ_6BD_BANDS);
-		dsp.busCompressorEnable[bus] = false;
-		dsp.busCompressorState[bus].envelope = 1.0f;
-		dsp.busCompressorState[bus].holdTimer = 0;
+		audioResetEq6(bus);
 	}
+	dynamicsInit(dsp.busCompressor, dsp.busCompressorEnable, 2 * BUS_COMPRESSOR_PAIRS);
+	dynamicsSetLink(dsp.busCompressor, BUS_INDEX_MAIN, true); // main left and right are always a stereo pair
+
+	#if DEBUG_DISABLE_MATRIX == 0
+	for (int m = 0; m < MAX_MATRIX; m++) {
+		dsp.matrixVolumeSet[m] = 1.0f;
+		for (int i = 0; i < MATRIX_SEND_SOURCES; i++) {
+			// all sends are post fader and switched off
+			matrixSendVolume[m][i] = 0.0f;
+			audioBufferMatrixSource[m][i] = AUDIO_SILENCE;
+			if (i < MAX_MIXBUS) {
+				audioBufferMatrixSource[m][i] = &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_MIXBUS + i][0];
+			} else if (i < (MAX_MIXBUS + MAX_MAIN)) {
+				audioBufferMatrixSource[m][i] = &audioBuffer[TAP_POST_FADER][DSP_BUF_IDX_MAINLEFT + (i - MAX_MIXBUS)][0];
+			}
+		}
+	}
+	#endif
+
 	for (int mixbus = 0; mixbus < MAX_MIXBUS; mixbus++) {
 		for (int ch = 0; ch < (MAX_CHAN_FPGA + MAX_DSP2_FXRETURN); ch++) {
 			// direct all audio-sources to post-fader as default-setting
@@ -300,6 +349,9 @@ void audioSmoothVolume(void) {
 	faderSmoothGains(dsp.channelVolume, dsp.channelVolumeSet,
 		CHANNELS_WITH_FADER + MAX_MIXBUS, audioVolumeSmootherCoeff);
 	faderSmoothGains(dsp.mainVolume, dsp.mainVolumeSet, MAX_MAIN, audioVolumeSmootherCoeff);
+	#if DEBUG_DISABLE_MATRIX == 0
+	faderSmoothGains(dsp.matrixVolume, dsp.matrixVolumeSet, MAX_MATRIX, audioVolumeSmootherCoeff);
+	#endif
 }
 
 // =====================================================================================
@@ -445,17 +497,22 @@ static void audioInputRouting(void)
 	}
 
 	// FX returns have no routing and no delay: TAP_PRE_EQ = TAP_INPUT
-	memcpy(&audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSP2_FXRET][0], &audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSP2_FXRET][0],
-		MAX_DSP2_FXRETURN * sizeof(audioBuffer[0][0]));
+	copyRows(&audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSP2_FXRET], &audioBuffer[TAP_INPUT][DSP_BUF_IDX_DSP2_FXRET], MAX_DSP2_FXRETURN);
 }
 
 // =====================================================================================
 // [3]..[7] channel strip
 // =====================================================================================
 
-// [3] Single-Pole LOW-CUT: output = coeff * (zoutput + input - zinput)
+// [3] lowcut (in place on TAP_PRE_EQ)
 static void audioLowcut(void)
 {
+	#if FEATURE_LOWCUT_SLOPES == 1
+	// two biquads per channel: OMC calculates coefficients for 6, 12, 18 or 24 dB per octave
+	eqProcessBatch(&audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL], dsp.lowcutEnable,
+		&lowcutCoeffs[0][0], &dsp.lowcutStates[0][0], CHANNELS_WITH_LOWCUT, 2);
+	#else
+	// single-pole lowcut: output = coeff * (zoutput + input - zinput)
 	for (int ch = 0; ch < CHANNELS_WITH_LOWCUT; ch++) {
 		if (!dsp.lowcutEnable[ch]) {
 			continue;
@@ -478,37 +535,24 @@ static void audioLowcut(void)
 		dsp.lowcutStatesInput[ch]  = zinput;
 		dsp.lowcutStatesOutput[ch] = zout;
 	}
-
-	#if USE_HIGHCUT == 1
-	// Single-Pole HIGH-CUT: output = zoutput + coeff * (input - zoutput)
-	for (int ch = 0; ch < CHANNELS_WITH_LOWCUT; ch++) {
-		float* restrict buf = &audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL + ch][0];
-		float coeff = dsp.highcutCoeff[ch];
-		float zout  = dsp.highcutStates[ch];
-
-		#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
-		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-			float out = zout + coeff * (buf[s] - zout);
-			buf[s] = out;
-			zout = out;
-		}
-		dsp.highcutStates[ch] = zout;
-	}
 	#endif
 }
 
 // [4] noise gate of the 32 input channels (in place on TAP_PRE_EQ)
 static void audioGate(void)
 {
-	gateProcessBatch(&audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL],
-		dsp.dspChannelGate, dsp.gateState, MAX_CHAN_FULLFEATURED);
+	float (*samples)[SAMPLES_IN_BUFFER] = &audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL];
+	#if FEATURE_GATE_KEYSOURCE == 1
+	dynamicsProcess(samples, samples, dsp.gateKeySource, dsp.gate, dsp.gateEnable, MAX_CHAN_FULLFEATURED / 2);
+	#else
+	dynamicsProcess(samples, samples, NULL, dsp.gate, dsp.gateEnable, MAX_CHAN_FULLFEATURED / 2);
+	#endif
 }
 
 // [5] 4-band EQ: TAP_POST_EQ = TAP_PRE_EQ, then the active EQs filter in place (biquad_trans)
 static void audioChannelEq(void)
 {
-	memcpy(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL][0], &audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL][0],
-		CHANNELS_WITH_4BD_EQ * sizeof(audioBuffer[0][0]));
+	copyRows(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL], &audioBuffer[TAP_PRE_EQ][DSP_BUF_IDX_DSPCHANNEL], CHANNELS_WITH_4BD_EQ);
 
 	eqProcessBatch(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL], dsp.eqActive,
 		&peqCoeffs_4BD_EQ[0][0], &dsp.peqStates_4BD_EQ[0][0], CHANNELS_WITH_4BD_EQ, EQ_4BD_BANDS);
@@ -517,15 +561,13 @@ static void audioChannelEq(void)
 // [6] compressor of the 32 input channels: TAP_POST_EQ -> TAP_PRE_FADER
 static void audioChannelDynamics(void)
 {
-	compressorProcessBatch(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL],
+	dynamicsProcess(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
-		dsp.dspChannelCompressor, dsp.compressorState, dsp.compressorEnable,
-		MAX_CHAN_FULLFEATURED, INT32_TO_FLOAT_NORM);
+		NULL, dsp.compressor, dsp.compressorEnable, MAX_CHAN_FULLFEATURED / 2);
 
 	// channels without dynamics (AUX channels and FX returns): TAP_PRE_FADER = TAP_POST_EQ
 	const int first = DSP_BUF_IDX_DSPCHANNEL + MAX_CHAN_FULLFEATURED;
-	memcpy(&audioBuffer[TAP_PRE_FADER][first][0], &audioBuffer[TAP_POST_EQ][first][0],
-		(CHANNELS_WITH_FADER - MAX_CHAN_FULLFEATURED) * sizeof(audioBuffer[0][0]));
+	copyRows(&audioBuffer[TAP_PRE_FADER][first], &audioBuffer[TAP_POST_EQ][first], CHANNELS_WITH_FADER - MAX_CHAN_FULLFEATURED);
 }
 
 // [7] channel fader of all 48 channels: TAP_PRE_FADER -> TAP_POST_FADER
@@ -545,8 +587,7 @@ static void audioChannelFader(void)
 static void busCopyInputToTaps(int firstRow, int count, int lastTap)
 {
 	for (int tap = TAP_PRE_EQ; tap <= lastTap; tap++) {
-		memcpy(&audioBuffer[tap][firstRow][0], &audioBuffer[TAP_INPUT][firstRow][0],
-			count * sizeof(audioBuffer[0][0]));
+		copyRows(&audioBuffer[tap][firstRow], &audioBuffer[TAP_INPUT][firstRow], count);
 	}
 }
 
@@ -563,9 +604,10 @@ static void busStripProcess(int firstRow, int count, int busIndex, const float v
 		eqProcessBatch(&audioBuffer[TAP_POST_EQ][firstRow], &dsp.busEqActive[busIndex],
 			&peqCoeffs_6BD_EQ[busIndex][0], &dsp.peqStates_6BD_EQ[busIndex][0], count, EQ_6BD_BANDS);
 
-		compressorProcessBatch(&audioBuffer[TAP_POST_EQ][firstRow], &audioBuffer[TAP_PRE_FADER][firstRow],
-			&dsp.busCompressor[busIndex], &dsp.busCompressorState[busIndex], &dsp.busCompressorEnable[busIndex],
-			count, INT32_TO_FLOAT_NORM);
+		// An odd count (main left, right, sub) also calculates the unused partner of the last bus:
+		// its compressor is always off and the next row is written by its own bus strip afterwards.
+		dynamicsProcess(&audioBuffer[TAP_POST_EQ][firstRow], &audioBuffer[TAP_PRE_FADER][firstRow], NULL,
+			&dsp.busCompressor[busIndex / 2], &dsp.busCompressorEnable[busIndex], (count + 1) / 2);
 
 		faderProcessBatch(&audioBufferInsertSource[firstRow], &audioBuffer[TAP_POST_FADER][firstRow], volumes, count);
 	#else
@@ -608,37 +650,16 @@ static void audioMainStrip(void)
 	busStripProcess(DSP_BUF_IDX_MAINLEFT, MAX_MAIN, BUS_INDEX_MAIN, dsp.mainVolume);
 }
 
-// [12] matrices: sum of mix busses and main L/R/S (each send with its own tap point)
+// [12] matrices: sum of 16 mix busses and main left, right, sub. Every send has its own tappoint.
 static void audioMatrix(void)
 {
-	/*
 	#if DEBUG_DISABLE_MATRIX == 0
-	for (int m = 0; m < MAX_MATRIX; m++) {
-		float* restrict sum = &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MATRIX + m][0];
-		const float* sendVolume = &dsp.sendMatrixVolume[m][0];
-
-		clearBlock(sum);
-
-		// mix bus -> matrix
-		for (int bus = 0; bus < MAX_MIXBUS; bus++) {
-			float gain = sendVolume[bus];
-			if (gain != 0.0f) {
-				addBlockScaled(sum, (float*)audioBufferSource[DSP_BUF_IDX_MIXBUS + bus], gain); // audioBufferSource points to a pointer-array that directs to the audiosamples in the desired TAP_POINT.
-			}
-		}
-
-		// main L/R/Sub -> matrix
-		for (int mainBus = 0; mainBus < MAX_MAIN; mainBus++) {
-			float gain = sendVolume[MAX_MIXBUS + mainBus];
-			if (gain != 0.0f) {
-				addBlockScaled(sum, (float*)audioBufferSource[DSP_BUF_IDX_MAINLEFT + mainBus], gain); // audioBufferSource points to a pointer-array that directs to the audiosamples in the desired TAP_POINT.
-			}
-		}
-	}
+	mixMatrixBusProcess(MAX_MATRIX, &audioBuffer[TAP_INPUT][DSP_BUF_IDX_MATRIX],
+			MATRIX_SEND_SOURCES, &audioBufferMatrixSource[0][0],
+			&matrixSendVolume[0][0], dsp.matrixActive);
 
 	busStripProcess(DSP_BUF_IDX_MATRIX, MAX_MATRIX, BUS_INDEX_MATRIX, dsp.matrixVolume);
 	#endif
-	*/
 }
 
 // =====================================================================================
@@ -669,6 +690,14 @@ static void audioMonitor(void)
 		if (dsp.mainSubSolo) {
 			addBlock(monLeft, &audioBuffer[dsp.monitorMainTapPoint][DSP_BUF_IDX_MAINSUB][0]);
 		}
+
+		#if DEBUG_DISABLE_MATRIX == 0
+		for (int m = 0; m < MAX_MATRIX; m++) {
+			if (dsp.matrixSolo[m]) {
+				addBlock(monLeft, &audioBuffer[dsp.monitorMatrixTapPoint][DSP_BUF_IDX_MATRIX + m][0]);
+			}
+		}
+		#endif
 
 		scaleBlock(monLeft, monLeft, dsp.monitorVolume);
 		copyBlock(monRight, monLeft);

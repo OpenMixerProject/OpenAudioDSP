@@ -9,7 +9,7 @@ extern int pm audioTxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE];
 extern int pm audioLinuxRxBuf[BUFFER_COUNT * BUFFER_SIZE_I2S];
 extern int pm audioLinuxTxBuf[BUFFER_COUNT * BUFFER_SIZE_I2S];
 extern int audioBufferOffset;
-extern bool bufferSwitch;
+extern volatile bool bufferSwitch;
 
 #ifdef __cplusplus
 extern "C" {

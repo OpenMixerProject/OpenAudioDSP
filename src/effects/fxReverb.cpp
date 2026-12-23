@@ -82,7 +82,7 @@
 	};
 	#define FX_REVERB_DELAY_RATIO(c) (reverbDelayRatio[c])
 #else
-	#define FX_REVERB_DELAY_RATIO(c) (powf(2.0f, (float)(c) / (float)FX_REVERB_INT_CHAN))
+	#define FX_REVERB_DELAY_RATIO(c) (expf((float)(c) * (0.69314718f / (float)FX_REVERB_INT_CHAN)))
 #endif
 
 /*

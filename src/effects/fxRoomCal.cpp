@@ -73,16 +73,6 @@ static float rcLog2(float x) {
 	return logf(x) * 1.44269504f;
 }
 
-// the FFT delivers its result in bit-reversed order
-static int rcBitReverse(int k) {
-	int r = 0;
-	for (int i = 0; i < RC_N_LOG2; i++) {
-		r = (r << 1) | (k & 1);
-		k >>= 1;
-	}
-	return r;
-}
-
 fxRoomCal::fxRoomCal(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
 	// code of constructor of baseclass is called first. So add here only effect-specific things
@@ -241,9 +231,7 @@ void fxRoomCal::setPhase(ePhase phase) {
 	_i = 0;
 	_k = 0;
 	_pass = 0;
-	_fftHalf = RC_N / 2;
-	_fftJ = 0;
-	_fftG = 0;
+	fftStart(&_fft, RC_N);
 	_accS = 0.0f;
 	_accD = 0.0f;
 	_accW = 0.0f;
@@ -321,51 +309,6 @@ void fxRoomCal::measure() {
 }
 
 // ===========================================================================
-// FFT: complex radix-2 decimation-in-frequency, in-place
-// ===========================================================================
-bool fxRoomCal::fftStep() {
-	float* buf = _buf[_mic];
-	int budget = RC_FFT_PER_BLOCK;
-
-	while (budget > 0) {
-		int half = _fftHalf;
-		int t = _fftJ * ((RC_N / 2) / half);
-		float wr = _cosTab[t];
-		float wi = -_cosTab[(t < RC_N / 4) ? (RC_N / 4 - t) : (t - RC_N / 4)]; // -sin()
-		int g = _fftG + _fftJ;
-
-		while ((g < RC_N) && (budget > 0)) {
-			float* a = &buf[2 * g];
-			float* b = &buf[2 * (g + half)];
-			float ar = a[0];
-			float ai = a[1];
-			float br = b[0];
-			float bi = b[1];
-			float dr = ar - br;
-			float di = ai - bi;
-			a[0] = ar + br;
-			a[1] = ai + bi;
-			b[0] = dr * wr - di * wi;
-			b[1] = dr * wi + di * wr;
-			g += 2 * half;
-			budget--;
-		}
-		_fftG = g - _fftJ;
-
-		if (g >= RC_N) {
-			_fftG = 0;
-			_fftJ++;
-			if (_fftJ >= half) {
-				_fftJ = 0;
-				_fftHalf = half >> 1;
-				if (_fftHalf == 0) return true;
-			}
-		}
-	}
-	return false;
-}
-
-// ===========================================================================
 // smoothing with a triangular window on the logarithmic frequency-grid
 // ===========================================================================
 bool fxRoomCal::bandStep() {
@@ -412,7 +355,7 @@ bool fxRoomCal::bandStep() {
 	if (_i < RC_POINTS) return false;
 
 	// this is used to compensate different sensitivities of the microphones
-	_refSum[_mic] = powf(10.0f, -_refSum[_mic] / (float)_refCount);
+	_refSum[_mic] = helperFcn_pow10(-_refSum[_mic] / (float)_refCount);
 	return true;
 }
 
@@ -535,7 +478,7 @@ void fxRoomCal::prepareTrial(const sPeq* p) {
 	float k = tanf(M_PI * f / dsp.samplerate);
 	_invK2 = 1.0f / (k * k);
 	_invQ2 = 1.0f / (q * q);
-	_v2 = powf(10.0f, fabsf(_trial.gain) * 0.1f);
+	_v2 = helperFcn_pow10(fabsf(_trial.gain) * 0.1f);
 	_sign = (_trial.gain < 0.0f) ? -4.3429448f : 4.3429448f; // 10 / ln(10)
 }
 
@@ -675,7 +618,7 @@ void fxRoomCal::background() {
 			break;
 
 		case RC_PREP_FFT:
-			if (fftStep()) {
+			if (fftStep(&_fft, _buf[_mic], _cosTab, RC_FFT_PER_BLOCK)) {
 				setPhase(RC_PREP_COPY);
 				// RMS = sqrt(sum(1/k) / 2) -> scale to RMS = 1.0
 				_accW = sqrtf(2.0f / logf(((float)RC_K_MAX + 0.5f) / ((float)RC_K_MIN - 0.5f)));
@@ -684,7 +627,7 @@ void fxRoomCal::background() {
 
 		case RC_PREP_COPY:
 			for (; _i < end; _i++) {
-				_noise[_i] = _buf[0][2 * rcBitReverse(_i)] * _accW;
+				_noise[_i] = _buf[0][2 * fftBitReverse(_i, RC_N)] * _accW;
 			}
 			if (_i >= RC_N) {
 				_noiseReady = true;
@@ -706,7 +649,7 @@ void fxRoomCal::background() {
 			break;
 
 		case RC_FFT:
-			if (fftStep()) setPhase(RC_POWER);
+			if (fftStep(&_fft, _buf[_mic], _cosTab, RC_FFT_PER_BLOCK)) setPhase(RC_POWER);
 			break;
 
 		case RC_POWER:
@@ -714,8 +657,8 @@ void fxRoomCal::background() {
 			// signal = |A + B|^2, background-noise = |A - B|^2
 			end = _i + (RC_ITEMS_PER_BLOCK / 2);
 			for (; _i < end; _i++) {
-				const float* z1 = &_buf[_mic][2 * rcBitReverse(_i)];
-				const float* z2 = &_buf[_mic][2 * rcBitReverse((RC_N - _i) & (RC_N - 1))];
+				const float* z1 = &_buf[_mic][2 * fftBitReverse(_i, RC_N)];
+				const float* z2 = &_buf[_mic][2 * fftBitReverse((RC_N - _i) & (RC_N - 1), RC_N)];
 				float ar = z1[0] + z2[0];
 				float ai = z1[1] - z2[1];
 				float br = z1[1] + z2[1];

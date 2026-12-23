@@ -185,8 +185,15 @@ void systemPcgInit(void) {
 	//*pPCG_SYNC = FSA_SYNC | CLKA_SYNC | CLKB_SYNC; // Sync all clocks to external LRCLK
 }
 
-#pragma section("seg_int_code")
-void systemSruInit(void) {
+// One route of the signal routing unit as a single word: 16 bit register-address, 5 bit position,
+// 3 bit width and 8 bit signal. The SRU() macro of ADI does the same with 5 instructions per route.
+// The routes are checked during the compilation: an invalid route leads to an array with negative size.
+#define SRU_FIELD_MASK(out,in)	((unsigned int)~sru_mask(out,in) >> in##_SHIFT)
+#define SRU_WIDTH(out,in)		((SRU_FIELD_MASK(out,in) >= 0x80) ? 8 : (SRU_FIELD_MASK(out,in) >= 0x40) ? 7 : (SRU_FIELD_MASK(out,in) >= 0x20) ? 6 : 5)
+#define SRU_VALID(out,in)		(sizeof(char[sru_check(out,in) ? 1 : -1]) * 0)
+#define SRU_ROUTE(out,in)		(((unsigned int)(in##_REG) << 16) | (in##_SHIFT << 11) | ((SRU_WIDTH(out,in) - 1) << 8) | ((unsigned int)sru_field(out,in) >> in##_SHIFT) | SRU_VALID(out,in))
+
+static const unsigned int sruRoutes[] = {
 	// name-convention: output/input is relative to signals peripheral
 	// _O of pinbuffer is used for internal connections of an external input pin
 	// _I of pinbuffer is used for internal connections of an external output pin
@@ -209,98 +216,85 @@ void systemSruInit(void) {
 	// o--- PBENxx_I ---------|
 	//
 
-	// Enable pull-up resistors on unused DAI pins
-	* (volatile int *)DAI_PIN_PULLUP = 0xdfff0;
-
 	// setting up SRU for LED-control via Flag-signals
 	// =======================================
 	// flags 4 to 15 are supported for DPI. Flags 0 to 3 not available on the DPI
-	SRU(FLAG7_O, DPI_PB07_I); // connect output of Flag7 to input of DPI-PinBuffer 7 (LED on DPI7)
-	SRU(HIGH, DPI_PBEN07_I); // set Pin-Buffer to output (HIGH=Output, LOW=Input)
-	sysreg_bit_set(sysreg_FLAGS, FLG7O); // set flag-pins
-	sysreg_bit_clr(sysreg_FLAGS, FLG7); // turn on LED
-
-
-
-
+	SRU_ROUTE(FLAG7_O, DPI_PB07_I), // connect output of Flag7 to input of DPI-PinBuffer 7 (LED on DPI7)
+	SRU_ROUTE(HIGH, DPI_PBEN07_I), // set Pin-Buffer to output (HIGH=Output, LOW=Input)
 
 	// setup SRU for TDM
 	// setting up DAI
 	// =======================================
 	// route Framesync to SPORT
-	SRU(DAI_PB01_O, SPORT0_FS_I);  // TDM FS    -> SPORT0 FS
-	SRU(DAI_PB01_O, SPORT1_FS_I);  // TDM FS    -> SPORT1 FS
-	SRU(DAI_PB01_O, SPORT2_FS_I);  // TDM FS    -> SPORT2 FS
-	SRU(DAI_PB01_O, SPORT3_FS_I);  // TDM FS    -> SPORT3 FS
-	SRU(DAI_PB01_O, DAI_INT_28_I); // TDM FS    -> DAI_INT_28 (MISCA0_INT)
+	SRU_ROUTE(DAI_PB01_O, SPORT0_FS_I),  // TDM FS    -> SPORT0 FS
+	SRU_ROUTE(DAI_PB01_O, SPORT1_FS_I),  // TDM FS    -> SPORT1 FS
+	SRU_ROUTE(DAI_PB01_O, SPORT2_FS_I),  // TDM FS    -> SPORT2 FS
+	SRU_ROUTE(DAI_PB01_O, SPORT3_FS_I),  // TDM FS    -> SPORT3 FS
+	SRU_ROUTE(DAI_PB01_O, DAI_INT_28_I), // TDM FS    -> DAI_INT_28 (MISCA0_INT)
 
 	// route Bitclock to SPORT
-	SRU(DAI_PB02_O, SPORT0_CLK_I); // TDM BCLK  -> SPORT0 CLK
-	SRU(DAI_PB02_O, SPORT1_CLK_I); // TDM BCLK  -> SPORT1 CLK
-	SRU(DAI_PB02_O, SPORT2_CLK_I); // TDM BCLK  -> SPORT2 CLK
-	SRU(DAI_PB02_O, SPORT3_CLK_I); // TDM BCLK  -> SPORT3 CLK
+	SRU_ROUTE(DAI_PB02_O, SPORT0_CLK_I), // TDM BCLK  -> SPORT0 CLK
+	SRU_ROUTE(DAI_PB02_O, SPORT1_CLK_I), // TDM BCLK  -> SPORT1 CLK
+	SRU_ROUTE(DAI_PB02_O, SPORT2_CLK_I), // TDM BCLK  -> SPORT2 CLK
+	SRU_ROUTE(DAI_PB02_O, SPORT3_CLK_I), // TDM BCLK  -> SPORT3 CLK
 
 	// route data-inputs to SPORT
-	SRU(DAI_PB05_O, SPORT1_DA_I);  // TDM FX IN0 -> SPORT1 DATA IN0
-	SRU(DAI_PB07_O, SPORT1_DB_I);  // TDM FX IN1 -> SPORT1 DATA IN1
-	SRU(DAI_PB09_O, SPORT3_DA_I);  // TDM REC IN -> SPORT3 DATA IN0
+	SRU_ROUTE(DAI_PB05_O, SPORT1_DA_I),  // TDM FX IN0 -> SPORT1 DATA IN0
+	SRU_ROUTE(DAI_PB07_O, SPORT1_DB_I),  // TDM FX IN1 -> SPORT1 DATA IN1
+	SRU_ROUTE(DAI_PB09_O, SPORT3_DA_I),  // TDM REC IN -> SPORT3 DATA IN0
 
 	// tie the pin buffer inputs LOW as these pins are input-pins and buffer is not used
-	SRU(LOW, DAI_PB01_I); // TDM FS
-	SRU(LOW, DAI_PB02_I); // TDM BCLK
-	SRU(LOW, DAI_PB03_I); // FS2
-	SRU(LOW, DAI_PB04_I); // BCLK2
-	SRU(LOW, DAI_PB05_I); // TDM FX IN0
-	SRU(LOW, DAI_PB07_I); // TDM FX IN1
-	SRU(LOW, DAI_PB09_I); // TDM REC IN
+	SRU_ROUTE(LOW, DAI_PB01_I), // TDM FS
+	SRU_ROUTE(LOW, DAI_PB02_I), // TDM BCLK
+	SRU_ROUTE(LOW, DAI_PB03_I), // FS2
+	SRU_ROUTE(LOW, DAI_PB04_I), // BCLK2
+	SRU_ROUTE(LOW, DAI_PB05_I), // TDM FX IN0
+	SRU_ROUTE(LOW, DAI_PB07_I), // TDM FX IN1
+	SRU_ROUTE(LOW, DAI_PB09_I), // TDM REC IN
 
 	// tie the pin buffer enable inputs LOW to make DAI pins 1-5, 7 and 9 inputs
-	SRU(LOW, PBEN01_I); // TDM FS
-	SRU(LOW, PBEN02_I); // TDM BCLK
-	SRU(LOW, PBEN03_I); // FS2
-	SRU(LOW, PBEN04_I); // BCLK2
-	SRU(LOW, PBEN05_I); // TDM FX IN0
-	SRU(LOW, PBEN07_I); // TDM FX IN1
-	SRU(LOW, PBEN09_I); // TDM REC IN
+	SRU_ROUTE(LOW, PBEN01_I), // TDM FS
+	SRU_ROUTE(LOW, PBEN02_I), // TDM BCLK
+	SRU_ROUTE(LOW, PBEN03_I), // FS2
+	SRU_ROUTE(LOW, PBEN04_I), // BCLK2
+	SRU_ROUTE(LOW, PBEN05_I), // TDM FX IN0
+	SRU_ROUTE(LOW, PBEN07_I), // TDM FX IN1
+	SRU_ROUTE(LOW, PBEN09_I), // TDM REC IN
 
 	// route SPORT to data-outputs
-	SRU(SPORT0_DA_O, DAI_PB06_I); // SPORT0 DATA OUT0 -> TDM FX OUT0
-	SRU(SPORT0_DB_O, DAI_PB08_I); // SPORT0 DATA OUT1 -> TDM FX OUT1
-	SRU(SPORT2_DA_O, DAI_PB10_I); // SPORT2 DATA OUT0 -> TDM PLAY OUT
+	SRU_ROUTE(SPORT0_DA_O, DAI_PB06_I), // SPORT0 DATA OUT0 -> TDM FX OUT0
+	SRU_ROUTE(SPORT0_DB_O, DAI_PB08_I), // SPORT0 DATA OUT1 -> TDM FX OUT1
+	SRU_ROUTE(SPORT2_DA_O, DAI_PB10_I), // SPORT2 DATA OUT0 -> TDM PLAY OUT
 
 	// tie the pin buffer enable inputs HIGH to make DAI pins 15-18 and 20 outputs
-	SRU(HIGH, PBEN06_I); // TDM FX OUT0
-	SRU(HIGH, PBEN08_I); // TDM FX OUT1
-	SRU(HIGH, PBEN10_I); // TDM PLAY OUT
-
-
+	SRU_ROUTE(HIGH, PBEN06_I), // TDM FX OUT0
+	SRU_ROUTE(HIGH, PBEN08_I), // TDM FX OUT1
+	SRU_ROUTE(HIGH, PBEN10_I), // TDM PLAY OUT
 
 	// setup SRU for I2S to/from i.MX253 (Linux)
 	// ========================================
 	// route Framesync to SPORT
-	SRU(DAI_PB03_O, SPORT4_FS_I);  // I2S FS -> SPORT4 FS
-	SRU(DAI_PB03_O, SPORT5_FS_I);  // I2S FS -> SPORT5 FS
+	SRU_ROUTE(DAI_PB03_O, SPORT4_FS_I),  // I2S FS -> SPORT4 FS
+	SRU_ROUTE(DAI_PB03_O, SPORT5_FS_I),  // I2S FS -> SPORT5 FS
 
 	// route Bitclock to SPORT
-	SRU(DAI_PB04_O, SPORT4_CLK_I); // I2S BCLK  -> SPORT4 CLK
-	SRU(DAI_PB04_O, SPORT5_CLK_I); // I2S BCLK  -> SPORT5 CLK
+	SRU_ROUTE(DAI_PB04_O, SPORT4_CLK_I), // I2S BCLK  -> SPORT4 CLK
+	SRU_ROUTE(DAI_PB04_O, SPORT5_CLK_I), // I2S BCLK  -> SPORT5 CLK
 	
 	// route data-input to SPORT
-	SRU(DAI_PB11_O, SPORT5_DA_I); // I2S MCUPLAY -> SPORT4 IN0
+	SRU_ROUTE(DAI_PB11_O, SPORT5_DA_I), // I2S MCUPLAY -> SPORT4 IN0
 	
 	// tie the pin buffer inputs LOW as these pins are input-pins and buffer is not used
-	SRU(LOW, DAI_PB11_I); // I2S MCUPLAY
+	SRU_ROUTE(LOW, DAI_PB11_I), // I2S MCUPLAY
 	
 	// tie the pin buffer enable inputs LOW to make DAI pins inputs
-	SRU(LOW, PBEN11_I); // I2S MCUPLAY
+	SRU_ROUTE(LOW, PBEN11_I), // I2S MCUPLAY
 	
 	// route SPORT to data-output
-	SRU(SPORT4_DA_O, DAI_PB12_I); // SPORT5 DATA OUT0 -> I2S MCUREC
+	SRU_ROUTE(SPORT4_DA_O, DAI_PB12_I), // SPORT5 DATA OUT0 -> I2S MCUREC
 	
 	// tie the pin buffer enable inputs HIGH to make DAI pin 12 an output
-	SRU(HIGH, PBEN12_I); // I2S MCUREC
-
-
+	SRU_ROUTE(HIGH, PBEN12_I), // I2S MCUREC
 
 	// setup SRU for SPDIF (see Figure 13 on page 12 in EE-266)
 	// ========================================
@@ -308,40 +302,55 @@ void systemSruInit(void) {
 	
 	// configure the SPDIF Transmitter (Output) to XLR-connector
 	// connecting PrecisionClockGenerator to Clock-Source and SPORT6
-	SRU(DAI_PB04_O, PCG_EXTA_I); // connect 3.072MHz Clock to PCG_CLKA-Input
-	SRU(DAI_PB04_O, PCG_EXTB_I); // connect 3.072MHz Clock to PCG_CLKB-Input
-	SRU(PCG_CLKA_O, SPORT6_CLK_I); // connecting PCG_CLKA to SPORT6_CLK
-	SRU(PCG_CLKA_O, DIT_CLK_I); // connecting PCG_CLKA to DIT_CLK
-	SRU(PCG_CLKB_O, DIT_HFCLK_I); // connecting PCG_CLKB to DIT_HFCLK
-	SRU(PCG_FSA_O, SPORT6_FS_I); // connecting PCG_FSA to SPORT6_FS
-	SRU(PCG_FSA_O, DIT_FS_I); // connecting PCG_FSA to DIT_FS
-	SRU(SPORT6_DA_O, DIT_DAT_I); // connecting SPORT6_DA to DIT_DAT
+	SRU_ROUTE(DAI_PB04_O, PCG_EXTA_I), // connect 3.072MHz Clock to PCG_CLKA-Input
+	SRU_ROUTE(DAI_PB04_O, PCG_EXTB_I), // connect 3.072MHz Clock to PCG_CLKB-Input
+	SRU_ROUTE(PCG_CLKA_O, SPORT6_CLK_I), // connecting PCG_CLKA to SPORT6_CLK
+	SRU_ROUTE(PCG_CLKA_O, DIT_CLK_I), // connecting PCG_CLKA to DIT_CLK
+	SRU_ROUTE(PCG_CLKB_O, DIT_HFCLK_I), // connecting PCG_CLKB to DIT_HFCLK
+	SRU_ROUTE(PCG_FSA_O, SPORT6_FS_I), // connecting PCG_FSA to SPORT6_FS
+	SRU_ROUTE(PCG_FSA_O, DIT_FS_I), // connecting PCG_FSA to DIT_FS
+	SRU_ROUTE(SPORT6_DA_O, DIT_DAT_I), // connecting SPORT6_DA to DIT_DAT
 
 	// connecting DIT to DAI_PIN13
-	SRU(HIGH, PBEN13_I); // set DAI Pin 13 to output
-	SRU(DIT_O, DAI_PB13_I); // connect DIT-signal-output to DAI Pin13
-
-
+	SRU_ROUTE(HIGH, PBEN13_I), // set DAI Pin 13 to output
+	SRU_ROUTE(DIT_O, DAI_PB13_I), // connect DIT-signal-output to DAI Pin13
 
 	// setup SPI interface to i.MX25
 	// ========================================
 	// route SPI signals to i.MX25
-	SRU(DPI_PB01_O, SPI_MOSI_I);	// Connect DPI PB1 to MOSI
-	SRU(DPI_PB03_O, SPI_CLK_I); 	// Connect DPI PB3 to SPI CLK
-	SRU(DPI_PB04_O, SPI_DS_I);  	// Connect DPI PB4 to SPI ChipSelect
-	SRU(SPI_MISO_O, DPI_PB02_I);	// Connect MISO to DPI PB2
+	SRU_ROUTE(DPI_PB01_O, SPI_MOSI_I),	// Connect DPI PB1 to MOSI
+	SRU_ROUTE(DPI_PB03_O, SPI_CLK_I), 	// Connect DPI PB3 to SPI CLK
+	SRU_ROUTE(DPI_PB04_O, SPI_DS_I),  	// Connect DPI PB4 to SPI ChipSelect
+	SRU_ROUTE(SPI_MISO_O, DPI_PB02_I),	// Connect MISO to DPI PB2
 
-	SRU(SPI_MISO_PBEN_O, DPI_PBEN02_I);	// control PinBuffer for MISO by SPI-Hardware
-	//SRU(LOW, DPI_PBEN02_I); // disable MISO for Debugging
+	SRU_ROUTE(SPI_MISO_PBEN_O, DPI_PBEN02_I),	// control PinBuffer for MISO by SPI-Hardware
+	//SRU_ROUTE(LOW, DPI_PBEN02_I), // disable MISO for Debugging
 
 	// set all other pins to input
-	SRU(LOW, DPI_PBEN01_I); 		// set to input
-	SRU(LOW, DPI_PBEN03_I); 		// set to input
-	SRU(LOW, DPI_PBEN04_I); 		// set to input
+	SRU_ROUTE(LOW, DPI_PBEN01_I), 		// set to input
+	SRU_ROUTE(LOW, DPI_PBEN03_I), 		// set to input
+	SRU_ROUTE(LOW, DPI_PBEN04_I), 		// set to input
+};
+
+#pragma section("seg_int_code")
+void systemSruInit(void) {
+	// Enable pull-up resistors on unused DAI pins
+	* (volatile int *)DAI_PIN_PULLUP = 0xdfff0;
+
+	for (int i = 0; i < (int)(sizeof(sruRoutes) / sizeof(sruRoutes[0])); i++) {
+		unsigned int route = sruRoutes[i];
+		volatile unsigned int* reg = (volatile unsigned int*)(route >> 16);
+		int shift = (route >> 11) & 31;
+		unsigned int mask = ((2u << ((route >> 8) & 7)) - 1u) << shift;
+		*reg = (*reg & ~mask) | ((route & 0xFF) << shift);
+	}
+
+	sysreg_bit_set(sysreg_FLAGS, FLG7O); // set flag-pins
+	sysreg_bit_clr(sysreg_FLAGS, FLG7); // turn on LED
 }
 
 #pragma section("seg_int_code")
-void systemSportInit() {
+static inline void systemSportInit() {
 	// see Processor Hardware Reference v2.2 page 7-57
 
 	// clear multi-channel control-registers
@@ -462,6 +471,20 @@ void systemSportInit() {
 	// OPMODE = I2S mode enable
 	// SPTRAN = Transmitter
 	*pSPCTL6 |= SPEN_A | SLEN32 | OPMODE | SPTRAN; // SPDIF transmitter to AES/EBU output
+}
+
+// ISR is called once on first falling edge of FrameSync
+// direct interrupt function, see interrupts.s
+#pragma section("seg_int_code")
+#pragma interrupt_complete
+void misc0ISR(void) {
+	systemSportInit();
+
+	// make sure, that this ISR is called only once: disable MISC0 interrupt
+	*pDAI_IRPTL_PRI &= ~DAI_INT_28; // DAI Interrupt Priority Register
+	*pDAI_IRPTL_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+	*pDAI_IMASK_FE &= ~DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+	sysreg_bit_clr(sysreg_IMASK, P0I);
 }
 
 #pragma section("seg_int_code")

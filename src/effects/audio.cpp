@@ -138,6 +138,7 @@ static void oscillatorProcess(sOscillator* osc, float freq, float volume, float*
 	fx* fxSlots[8] = {0};
 #endif
 
+#pragma optimize_for_space // runs only at startup or on parameter-changes
 void audioInit(void) {
 	// initialize memory
 	memset(audioBuffer, 0, sizeof(audioBuffer));
@@ -189,7 +190,7 @@ void audioInit(void) {
 void audioFxData(int fxSlot, float* data, int len) {
 	#if (USE_SPECIAL_UPMIXER == 0)
 		// passthrough data to desired fx-slot
-		if (fxSlots[fxSlot] != NULL) {
+		if ((fxSlot >= 0) && (fxSlot < 8) && (fxSlots[fxSlot] != NULL)) {
 			fxSlots[fxSlot]->rxData(data, len);
 		}
 	#endif

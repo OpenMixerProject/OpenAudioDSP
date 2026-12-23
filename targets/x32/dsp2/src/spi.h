@@ -25,7 +25,8 @@ bool spiRxDataAvailable(void);
 bool spiRxCheckOverflow(void);
 void spiDmaBegin(unsigned int* buffer, int len, bool receive);
 void spiDmaEnd(void);
-void spiISR(int sig);
+#pragma interrupt_complete
+extern "C" void spiISR(void);
 void spiProcessRxData(void);
 void spiPushValueToTxBuffer(unsigned int value);
 void spiSendArray(unsigned short classId, unsigned short channel, unsigned short index, unsigned short valueCount, void* values);

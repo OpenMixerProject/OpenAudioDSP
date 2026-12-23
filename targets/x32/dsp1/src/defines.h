@@ -33,7 +33,19 @@
 #define BUS_INDEX_MAIN			(BUS_INDEX_MATRIX + MAX_MATRIX)	// bus 22..24: main left, right, sub
 #define CHANNELS_WITH_6BD_EQ	(MAX_MIXBUS + MAX_MATRIX + MAX_MAIN)	// 25 busses with 6-band EQ and compressor
 
-#define USE_HIGHCUT				0
+#define BUS_COMPRESSOR_PAIRS	((CHANNELS_WITH_6BD_EQ + 1) / 2)	// the dynamics are calculated in pairs, the partner of main sub is unused
+
+// Optional functions of the original X32. They can be switched off here to save cycles and memory.
+// The SPI protocol does not change, the values of a disabled function are just ignored.
+#ifndef FEATURE_LOWCUT_SLOPES
+#define FEATURE_LOWCUT_SLOPES	1	// 1 = lowcut with 6, 12, 18 or 24 dB/oct, 0 = always 6 dB/oct
+#endif
+#ifndef FEATURE_GATE_KEYSOURCE
+#define FEATURE_GATE_KEYSOURCE	1	// 1 = the gate can be controlled by another signal (key source)
+#endif
+#ifndef FEATURE_GAIN_METERS
+#define FEATURE_GAIN_METERS		1	// 1 = send the gain reduction of all gates and compressors to OMC
+#endif
 
 // ------------------------------------------------------------------------------------
 // Indices of the channels in audioBuffer[TAP][CHANNEL][SAMPLE] (same numbering as in OMC)
@@ -60,6 +72,9 @@
 #define CYCLEMAP_SIZE			33
 #define SPI_DATA_CYCLE_MAP_STARTINDEX 5
 #define SPI_DATA_VU_DATA_STARTINDEX (SPI_DATA_CYCLE_MAP_STARTINDEX + CYCLEMAP_SIZE)
+#define SPI_DATA_GAIN_STARTINDEX (SPI_DATA_VU_DATA_STARTINDEX + DSP_BUF_CHANNELS - 1)	// gain of the dynamics, four values per word
+#define GAIN_METERS				(MAX_CHAN_FULLFEATURED + MAX_CHAN_FULLFEATURED + CHANNELS_WITH_6BD_EQ)	// 32 gates, 32 channel compressors, 25 bus compressors
+#define GAIN_METER_WORDS		((GAIN_METERS + 3) / 4)
 #define SPI_DMA_COMMDATA_SIZE	(3 + CYCLEMAP_SIZE + MAX_CHAN_FPGA + 3 + 100)
 
 #define SDRAM_START  			0x04000000	// start address of SDRAM on Bank1 (nMS1)
@@ -79,6 +94,8 @@
 #define CHANNELS_WITH_FADER		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)	// 48 channels with fader (and sends to the mix busses)
 #define MIXBUS_SEND_SOURCES		(MAX_CHAN_FPGA + MAX_DSP2_FXRETURN)
 #define MAIN_SEND_SOURCES		(CHANNELS_WITH_FADER + MAX_MIXBUS)	// 64 sources that are summed to main L/R/Sub
+
+#define MATRIX_SEND_SOURCES		20	// 16 mix busses, main left, right, sub and one unused source (the kernel needs an even number)
 
 #define CHANNELS_PER_TDM		8
 #define TDM_INPUTS_FPGA			(MAX_CHAN_FPGA / CHANNELS_PER_TDM)

@@ -9,109 +9,91 @@
 
 #define N OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES
 
-// Every source has its own pointer, so each send can use an individual tappoint
-// (mixMatrixMainProcess() below always uses POST_FADER for all sources).
-//
-// The pointers are constant during a block. Loading them inside the innermost loop would
-// cost an additional memory access and pipeline stalls for every single sample. Therefore
-// the loops are swapped compared to mixMatrixMainProcess(): the inner loop runs over the
-// consecutive samples of a source (SIMD), and every pointer is loaded only once per block.
-/*
-void mixMatrixBusProcess(int outputCount, float output[][N],
-                    int inputCount, const float* input[][inputCount],
-                    const float pm gains[], const bool outputActive[]) {
-    for (int o = 0; o < outputCount; o++) {
-        float* restrict out = output[o];
-        memset(out, 0, sizeof(output[o]));
+// The assembler kernels are written for the ADSP-213xx and blocks of 8 samples.
+// Every other configuration (host tests, 16 samples) uses the C versions, that calculate the same sums.
+#if defined(__ADSP21000__) && (N == 8) && !defined(MIXMATRIX_USE_C)
+#define MIXMATRIX_USE_ASM 1
+#else
+#define MIXMATRIX_USE_ASM 0
+#endif
 
-        if ((outputActive != NULL) && !outputActive[o]) {
-            continue;
-        }
+#if MIXMATRIX_USE_ASM
 
-        const float pm* restrict gain = &gains[o * inputCount];
+extern void sumRowsKernel(float* out, const float* rows, const float pm* gain, int pairsOfSources); // see kernels.s
+extern void sumPointersKernel(float* out, const float* const* sources, const float pm* gain, int pairsOfSources);
+#define sumRows sumRowsKernel
+#define sumPointers sumPointersKernel
 
-        for (int i = 0; i < inputCount; i++) {
-            const float* restrict src = input[o][i];  // eigener Tap-Point je Kanal
-            const float g = gain[i];
+#else
 
-            #pragma loop_count(N, N, 2)
-            #pragma vector_for
-            for (int s = 0; s < N; s++) {
-                out[s] += g * src[s];
-            }
-        }
-    }
+static void sumRows(float* restrict out, const float* rows, const float pm* gain, int pairsOfSources)
+{
+	#pragma loop_count(N, N, 2)
+	for (int s = 0; s < N; s++) {
+		float sum = 0.0f;
+		for (int i = 0; i < (2 * pairsOfSources); i++) {
+			sum += gain[i] * rows[i * N + s];
+		}
+		out[s] = sum;
+	}
 }
-*/
+
+static void sumPointers(float* restrict out, const float* const* sources, const float pm* gain, int pairsOfSources)
+{
+	#pragma loop_count(N, N, 2)
+	#pragma vector_for
+	for (int s = 0; s < N; s++) {
+		out[s] = 0.0f;
+	}
+
+	// two sources per pass: out[] is loaded and stored only once for both
+	for (int i = 0; i < (2 * pairsOfSources); i += 2) {
+		const float* restrict x0 = sources[i];
+		const float* restrict x1 = sources[i + 1];
+		const float g0 = gain[i];
+		const float g1 = gain[i + 1];
+
+		#pragma loop_count(N, N, 2)
+		#pragma vector_for
+		for (int s = 0; s < N; s++) {
+			out[s] = out[s] + g0 * x0[s] + g1 * x1[s];
+		}
+	}
+}
+
+#endif
+
+static inline void clearRow(float* out)
+{
+	#pragma loop_count(N, N, 2)
+	#pragma vector_for
+	for (int s = 0; s < N; s++) {
+		out[s] = 0.0f;
+	}
+}
 
 void mixMatrixBusProcess(int outputCount, float output[][N],
-					int inputCount, const float* sources[],
-					const float pm gains[], const bool outputActive[]) {
-    for (int o = 0; o < outputCount; o++) {
-        float* restrict out = output[o];
-
-        if ((outputActive != NULL) && !outputActive[o]) {
-            // nothing is sent to this output: just clear it
-            memset(out, 0, sizeof(output[o]));
-            continue;
-        }
-
-        // pointer row and gain row of this output
-        const float** src = &sources[o * inputCount];
-        const float pm* gain = &gains[o * inputCount];
-
-        #pragma loop_count(N, N, 2)
-        #pragma vector_for
-        for (int s = 0; s < N; s++) {
-            out[s] = 0.0f;
-        }
-
-        // four sources per pass: out[] is loaded and stored only once for four sources
-        for (int i = 0; i < inputCount; i += 4) {
-            const float* restrict x0 = src[i + 0];
-            const float* restrict x1 = src[i + 1];
-            const float* restrict x2 = src[i + 2];
-            const float* restrict x3 = src[i + 3];
-            const float g0 = gain[i + 0];
-            const float g1 = gain[i + 1];
-            const float g2 = gain[i + 2];
-            const float g3 = gain[i + 3];
-
-            #pragma loop_count(N, N, 2)
-            #pragma vector_for
-            for (int s = 0; s < N; s++) {
-                out[s] = out[s] + g0 * x0[s] + g1 * x1[s] + g2 * x2[s] + g3 * x3[s];
-            }
-        }
-    }
+		int inputCount, const float* sources[],
+		const float pm gains[], const bool outputActive[])
+{
+	for (int o = 0; o < outputCount; o++) {
+		if (((outputActive != NULL) && !outputActive[o]) || (inputCount < 2)) {
+			clearRow(output[o]); // nothing is sent to this output
+		} else {
+			sumPointers(output[o], &sources[o * inputCount], &gains[o * inputCount], inputCount / 2);
+		}
+	}
 }
 
 void mixMatrixMainProcess(float output[][N], float input[][N],
-                      const float pm gains[], const bool outputActive[],
-                      int outputCount, int inputCount) {
-    for (int o = 0; o < outputCount; o++) {
-        float* restrict out = output[o];
-
-        if ((outputActive != NULL) && !outputActive[o]) {
-            // nothing is sent to this output: just clear it
-            memset(out, 0, sizeof(output[o]));
-            continue;
-        }
-
-        // gain row of this output: gain[i] = gain from input i to output o
-        const float pm* restrict gain = &gains[o * inputCount];
-
-        for (int s = 0; s < N; s++) {
-            // column s of the input block: input[0][s], input[1][s], ...
-            // consecutive inputs are N floats apart in memory
-            const float* restrict x = &input[0][s];
-            float sum = 0.0f;
-
-            // one multiply-accumulate per input: gain via PM bus, sample via DM bus
-            for (int i = 0; i < inputCount; i++) {
-                sum += gain[i] * x[i * N];
-            }
-            out[s] = sum;
-        }
-    }
+		const float pm gains[], const bool outputActive[],
+		int outputCount, int inputCount)
+{
+	for (int o = 0; o < outputCount; o++) {
+		if (((outputActive != NULL) && !outputActive[o]) || (inputCount < 2)) {
+			clearRow(output[o]); // nothing is sent to this output
+		} else {
+			sumRows(output[o], &input[0][0], &gains[o * inputCount], inputCount / 2);
+		}
+	}
 }

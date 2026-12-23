@@ -154,8 +154,8 @@ void fxTransientshaper::rxData(float data[], int len) {
 	float k[3];
 	for (int i = 0; i < 3; i++) {
 		float kSample = data[i];
-		if (kSample <= 0.0f) kSample = 1.0f; else if (kSample > 1.0f) kSample = 1.0f;
-		k[i] = 1.0f - powf(1.0f - kSample, (float)SAMPLES_IN_BUFFER);
+		if ((kSample <= 0.0f) || (kSample > 0.999999f)) kSample = 0.999999f; // logf(0) is not defined
+		k[i] = 1.0f - expf((float)SAMPLES_IN_BUFFER * logf(1.0f - kSample));
 	}
 	// data[3] = attack, data[4] = sustain, data[5] = delay in samples
 	storeParameters(k[0], k[1], k[2], data[3], data[4], (int)(data[5] + 0.5f));

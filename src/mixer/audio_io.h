@@ -8,7 +8,7 @@
  * Keep memory placement identical in the declarations and target definitions. */
 extern int audioRxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE];
 extern int audioTxBuf[TDM_INPUTS * BUFFER_COUNT * BUFFER_SIZE];
-extern bool bufferSwitch;
+extern volatile bool bufferSwitch;
 
 void audioIoInit(void);
 /* Publish the processed block using the target's control transport. */

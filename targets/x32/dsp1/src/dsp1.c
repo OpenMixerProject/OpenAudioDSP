@@ -61,15 +61,6 @@ void openx32Init(void)
 	// the states of the audio processing (gates, compressors, EQs, routing) are initialized in audioInit()
 }
 
-// ISR is called once on first falling edge of FrameSync
-void misc0ISR(int sig)
-{
-	systemSportInit();
-
-	// make sure, that this ISR is called only once
-	adi_int_UninstallHandler(ADI_CID_P0I);
-}
-
 int main()
 {
 	// initialize all components
@@ -82,15 +73,14 @@ int main()
 	audioIoInit();
 	audioInit();
 
-	// install interrupt handlers (see Processor Hardware Reference v2.2 page B-5)
-	adi_int_InstallHandler(ADI_CID_P1I, (ADI_INT_HANDLER_PTR)spiISR, 0, true); // SPI Interrupt (called on new SPI-data)
-	adi_int_InstallHandler(ADI_CID_P11I, (ADI_INT_HANDLER_PTR)audioRxISR, 0, true); // SPORT7 Interrupt (called on new audio-data)
-	adi_int_InstallHandler(ADI_CID_P0I, (ADI_INT_HANDLER_PTR)misc0ISR, 0, true); // MISCA0 Interrupt on P0I or P12I
-
 	// enable interrupts
 	*pDAI_IRPTL_PRI |= DAI_INT_28; // DAI Interrupt Priority Register
 	*pDAI_IRPTL_FE |= DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
 	*pDAI_IMASK_FE |= DAI_INT_28; // DAI Rising Edge Interrupt Latch Register
+	// the interrupt vectors are connected in interrupts.s (see Processor Hardware Reference v2.2 page B-5)
+	sysreg_bit_set(sysreg_IMASK, P0I | P1I); // P0I = MISCA0 (first framesync), P1I = SPI
+	sysreg_bit_set(sysreg_LIRPTL, P11IMSK); // P11I = SPORT7 (new audio-data)
+	sysreg_bit_set(sysreg_MODE1, IRPTEN); // global interrupt enable
 
 	// turn-off LED
 	sysreg_bit_set(sysreg_FLAGS, FLG7);

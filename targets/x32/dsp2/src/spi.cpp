@@ -338,7 +338,9 @@ void spiDmaEnd(void) {
     spiRxBegin();
 }
 
-void spiISR(int sig) {
+// direct interrupt function, see interrupts.s
+#pragma interrupt_complete
+void spiISR(void) {
 	if (spiTxDmaActive) {
 		// interrupt of the transmit-DMA: the status data has been transmitted completely
 		spiTxDmaDone = true;
