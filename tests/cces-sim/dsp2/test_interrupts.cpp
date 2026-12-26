@@ -6,9 +6,13 @@
 #include "audio_io.h"
 #include "spi.h"
 #include <sysreg.h>
-uint32_t cyclesTotal; sDsp dsp; float pm peqCoeffs[5 * 4]; uint32_t spiTimeoutCounter = 0;
+uint32_t cyclesTotal;
+sDsp dsp;
+float pm peqCoeffs[5 * 4];
+uint32_t spiTimeoutCounter = 0;
 extern "C" int adi_osal_Init(void) { return 0; }
-extern bool spiTxDmaActive; extern volatile bool spiTxDmaDone;
+extern bool spiTxDmaActive;
+extern volatile bool spiTxDmaDone;
 
 int main() {
 	int errors = 0;
@@ -18,21 +22,32 @@ int main() {
 	for (int i = 0; i < 1000; i++) {
 		audioReady = 0;
 		// SIMD-loop with interrupt inside: the result must not depend on the interrupt
-		static float a[64], b[64]; float sum = 0.0f;
-		for (int k = 0; k < 64; k++) { a[k] = (float)k; b[k] = 2.0f; }
+		static float a[64], b[64];
+		float sum = 0.0f;
+		for (int k = 0; k < 64; k++) {
+			a[k] = (float)k;
+			b[k] = 2.0f;
+		}
 		if (i & 1) sysreg_bit_set(sysreg_IRPTL, P4I);
 		#pragma SIMD_for
 		for (int k = 0; k < 64; k++) sum += a[k] * b[k];
 		if (sum != 4032.0f) errors++;
-		NOP(); NOP(); NOP();
+		NOP();
+		NOP();
+		NOP();
 		if (audioReady != (i & 1)) errors++;
 		if (i & 1) sw = !sw;
 		if (bufferSwitch != sw) errors++;
 	}
 	printf("audioRxISR errors %d\n", errors);
 
-	spiTxDmaDone = false; spiTxDmaActive = true;
-	sysreg_bit_set(sysreg_IRPTL, P1I); NOP(); NOP(); NOP(); NOP();
+	spiTxDmaDone = false;
+	spiTxDmaActive = true;
+	sysreg_bit_set(sysreg_IRPTL, P1I);
+	NOP();
+	NOP();
+	NOP();
+	NOP();
 	if (!spiTxDmaDone) errors++;
 	printf("spiISR errors %d\n", errors);
 

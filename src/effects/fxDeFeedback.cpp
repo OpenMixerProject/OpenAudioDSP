@@ -71,7 +71,7 @@
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
 // 10*log10(P) of a full-scale sine with Hann-window: |X| = N/4 -> P = (N/4)^2
-#define DFB_FULLSCALE_DB      (20.0f * 2.40823997f)  // 20*log10(256) = 48.165dB for N = 1024
+#define DFB_FULLSCALE_DB (20.0f * 2.40823997f)  // 20*log10(256) = 48.165dB for N = 1024
 
 #pragma optimize_for_space
 fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
@@ -113,7 +113,7 @@ fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int chan
 }
 
 fxDeFeedback::~fxDeFeedback() {
-    // destructor
+	// destructor
 }
 
 void fxDeFeedback::resetAll() {
@@ -220,7 +220,7 @@ void fxDeFeedback::windowAndPack(int nStart, int nEnd) {
 		// Hann: w(i) = 0.5 - 0.5*cos(2*pi*i/N), cos symmetric around N/2
 		float w0 = 0.5f - 0.5f * _cosTab[(i0 <= DFB_NC) ? i0 : (DFB_N - i0)];
 		float w1 = 0.5f - 0.5f * _cosTab[(i1 <= DFB_NC) ? i1 : (DFB_N - i1)];
-		_work[2 * r]     = w0 * _ring[(_frameStart + i0) & (DFB_N - 1)];
+		_work[2 * r] = w0 * _ring[(_frameStart + i0) & (DFB_N - 1)];
 		_work[2 * r + 1] = w1 * _ring[(_frameStart + i1) & (DFB_N - 1)];
 
 		// increment bit-reversed counter
@@ -407,8 +407,8 @@ void fxDeFeedback::computeFeatures(sTrack* t, float* x) {
 	x[12] = t->lvlFast - t->lvlSlow;
 
 	// limit the features to the trained range
-	const float lo[DFB_NUM_FEATURES] = {-80.0f, -10.0f, -10.0f, -30.0f, 0.0f, 0.0f, -10.0f, 0.0f,  0.0f,  0.0f, 0.0f, 0.0f, -20.0f};
-	const float hi[DFB_NUM_FEATURES] = {  6.0f,  60.0f,  60.0f,  30.0f, 1.0f, 1.0f,  10.0f, 2.0f, 20.0f, 60.0f, 1.0f, 4.0f,  20.0f};
+	const float lo[DFB_NUM_FEATURES] = {-80.0f, -10.0f, -10.0f, -30.0f, 0.0f, 0.0f, -10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -20.0f};
+	const float hi[DFB_NUM_FEATURES] = {6.0f, 60.0f, 60.0f, 30.0f, 1.0f, 1.0f, 10.0f, 2.0f, 20.0f, 60.0f, 1.0f, 4.0f, 20.0f};
 	for (int i = 0; i < DFB_NUM_FEATURES; i++) {
 		if (x[i] < lo[i]) x[i] = lo[i];
 		if (x[i] > hi[i]) x[i] = hi[i];
@@ -542,7 +542,7 @@ void fxDeFeedback::updateTracks() {
 		if (tr->cooldown > 0) tr->cooldown--;
 		if (score > _threshold) {
 			tr->consec++;
-		}else{
+		} else {
 			tr->consec = 0;
 		}
 
@@ -589,10 +589,10 @@ void fxDeFeedback::verifyNotches() {
 				if (n->targetDb < _maxDepthDb) n->targetDb = _maxDepthDb;
 				n->refLevelDb = now;
 				n->verifyFrames = DFB_VERIFY_FRAMES;
-			}else if (_safetyEnabled) {
+			} else if (_safetyEnabled) {
 				_safetyHold = DFB_SAFETY_HOLD_BLOCKS;
 			}
-		}else if (drop < (4.0f - n->targetDb)) {
+		} else if (drop < (4.0f - n->targetDb)) {
 			// the level dropped only by the notch-depth: this is a musical tone
 			if (!n->fixed) {
 				n->fastRelease = true;
@@ -635,7 +635,7 @@ void fxDeFeedback::triggerNotch(float freq, float levelDb) {
 					n->targetDb += DFB_DEPTH_STEP_DB;
 					if (n->targetDb < _maxDepthDb) n->targetDb = _maxDepthDb;
 					n->verifyFrames = DFB_VERIFY_FRAMES;
-				}else if (_safetyEnabled) {
+				} else if (_safetyEnabled) {
 					_safetyHold = DFB_SAFETY_HOLD_BLOCKS; // maximum depth reached: last resort
 				}
 			}
@@ -652,9 +652,9 @@ void fxDeFeedback::triggerNotch(float freq, float levelDb) {
 		sNotch* n = &_notch[i];
 		if (!n->active) {
 			if (freeSlot < 0) freeSlot = i;
-		}else if (n->fixed) {
+		} else if (n->fixed) {
 			numFixedUsed++;
-		}else if (n->curDb > stealDb) {
+		} else if (n->curDb > stealDb) {
 			// shallowest floating filter will be replaced if necessary
 			stealDb = n->curDb;
 			stealSlot = i;
@@ -707,10 +707,10 @@ void fxDeFeedback::updateNotches() {
 				n->active = false;
 				continue;
 			}
-		}else if (!n->fixed) {
+		} else if (!n->fixed) {
 			if (n->holdBlocks > 0) {
 				n->holdBlocks--;
-			}else{
+			} else {
 				n->targetDb += _releaseDbBlock;
 				if (n->targetDb >= 0.0f) {
 					n->targetDb = 0.0f;
@@ -726,7 +726,7 @@ void fxDeFeedback::updateNotches() {
 		if (n->curDb > n->targetDb) {
 			n->curDb -= DFB_ATTACK_DB_BLOCK;
 			if (n->curDb < n->targetDb) n->curDb = n->targetDb;
-		}else if (!n->fastRelease) {
+		} else if (!n->fastRelease) {
 			n->curDb = n->targetDb; // release is already slow
 		}
 
@@ -745,7 +745,7 @@ void fxDeFeedback::updateNotches() {
 		_safetyHold--;
 		_safetyDb -= 0.1f; // fast attack: 0.1dB/block = 300dB/s
 		if (_safetyDb < DFB_SAFETY_DB) _safetyDb = DFB_SAFETY_DB;
-	}else if (_safetyDb < 0.0f) {
+	} else if (_safetyDb < 0.0f) {
 		_safetyDb += DFB_SAFETY_RELEASE_DB_BLOCK;
 		if (_safetyDb > 0.0f) _safetyDb = 0.0f;
 	}
@@ -760,7 +760,15 @@ void fxDeFeedback::analysisStep() {
 		case 1:
 			windowAndPack(DFB_NC / 2, DFB_NC);
 			break;
-		case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 9: case 10:
+		case 2:
+		case 3:
+		case 4:
+		case 5:
+		case 6:
+		case 7:
+		case 8:
+		case 9:
+		case 10:
 			fftStage(_phase - 1); // stages 1...9
 			break;
 		case 11:
@@ -801,29 +809,29 @@ void fxDeFeedback::process() {
 #ifdef DFB_PC_TEST
 		if (debugSuppress)
 #endif
-		for (int i = 0; i < DFB_MAX_NOTCHES; i++) {
-			sNotch* n = &_notch[i];
-			if (!n->active) continue;
+			for (int i = 0; i < DFB_MAX_NOTCHES; i++) {
+				sNotch* n = &_notch[i];
+				if (!n->active) continue;
 
-			// transposed direct form II
-			float b0 = n->coeffs[0];
-			float b1 = n->coeffs[1];
-			float b2 = n->coeffs[2];
-			float a1 = n->coeffs[3]; // already negated
-			float a2 = n->coeffs[4]; // already negated
-			float s1 = n->state[ch][0];
-			float s2 = n->state[ch][1];
+				// transposed direct form II
+				float b0 = n->coeffs[0];
+				float b1 = n->coeffs[1];
+				float b2 = n->coeffs[2];
+				float a1 = n->coeffs[3]; // already negated
+				float a2 = n->coeffs[4]; // already negated
+				float s1 = n->state[ch][0];
+				float s2 = n->state[ch][1];
 			#pragma loop_count(SAMPLES_IN_BUFFER)
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				float x = buf[s];
-				float y = b0 * x + s1;
-				s1 = b1 * x + a1 * y + s2;
-				s2 = b2 * x + a2 * y;
-				buf[s] = y;
+				for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+					float x = buf[s];
+					float y = b0 * x + s1;
+					s1 = b1 * x + a1 * y + s2;
+					s2 = b2 * x + a2 * y;
+					buf[s] = y;
+				}
+				n->state[ch][0] = s1;
+				n->state[ch][1] = s2;
 			}
-			n->state[ch][0] = s1;
-			n->state[ch][1] = s2;
-		}
 	}
 
 	// Step 2: feed the analysis-buffer with the (mono) output of the notch-bank
@@ -833,7 +841,7 @@ void fxDeFeedback::process() {
 		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 			dst[s] = (_bufOut[0][s] + _bufOut[1][s]) * (0.5f * INT32_TO_FLOAT_NORM);
 		}
-	}else{
+	} else {
 		#pragma loop_count(SAMPLES_IN_BUFFER)
 		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 			dst[s] = _bufOut[0][s] * INT32_TO_FLOAT_NORM;

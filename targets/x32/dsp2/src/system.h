@@ -27,7 +27,7 @@ void systemCrash(void);
 void misc0ISR(void);
 #pragma interrupt_complete
 void audioRxISR(void);
-void audioSpdifTxXlrISR(uint32_t iid, void *handlerarg);
+void audioSpdifTxXlrISR(uint32_t iid, void* handlerarg);
 
 #ifdef __cplusplus
 }

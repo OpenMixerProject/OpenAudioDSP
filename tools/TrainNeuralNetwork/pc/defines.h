@@ -7,5 +7,5 @@
 #endif
 #define INT32_TO_FLOAT_NORM (1.0f / 2147483647.0f)
 #define SDRAM_AUDIO_START 0
-#define SDRAM_AUDIO_SIZE_BYTE (8*1024)
+#define SDRAM_AUDIO_SIZE_BYTE (8 * 1024)
 #endif

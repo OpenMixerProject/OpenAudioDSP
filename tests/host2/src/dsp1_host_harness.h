@@ -9,21 +9,21 @@ extern "C" {
 
 /* Forward declarations matching dsp1 types */
 typedef struct {
-    float value_threshold;
-    float value_gainmin;
-    float value_coeff_attack;
-    float value_hold_ticks;
-    float value_coeff_release;
-    int holdTimer;
+	float value_threshold;
+	float value_gainmin;
+	float value_coeff_attack;
+	float value_hold_ticks;
+	float value_coeff_release;
+	int holdTimer;
 } HostGate;
 
 typedef struct {
-    float value_thresholdDb;
-    float value_1_minus_1_by_ratio;
-    float value_coeff_attack;
-    float value_hold_ticks;
-    float value_coeff_release;
-    int holdTimer;
+	float value_thresholdDb;
+	float value_1_minus_1_by_ratio;
+	float value_coeff_attack;
+	float value_hold_ticks;
+	float value_coeff_release;
+	int holdTimer;
 } HostCompressor;
 
 /* Test harness management */

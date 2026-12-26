@@ -97,11 +97,11 @@ float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER]; // audioBuffer[TAPPOINT][C
 // Instead of calling sin() for every sample, a "phasor" (cos, sin) is rotated by the
 // phase increment of one sample: a complex multiplication needs only 4 multiplications.
 typedef struct {
-	float re;		// cos(phase)
-	float im;		// sin(phase) = output
-	float stepRe;	// cos(2*pi*f/fs)
-	float stepIm;	// sin(2*pi*f/fs)
-	float freq;		// frequency the step was calculated for
+	float re;  // cos(phase)
+	float im;  // sin(phase) = output
+	float stepRe; // cos(2*pi*f/fs)
+	float stepIm; // sin(2*pi*f/fs)
+	float freq;  // frequency the step was calculated for
 } sOscillator;
 
 static sOscillator oscillator[2];
@@ -135,7 +135,7 @@ static void oscillatorProcess(sOscillator* osc, float freq, float volume, float*
 
 // definitions for effect-rack
 #if (USE_SPECIAL_UPMIXER == 0)
-	fx* fxSlots[8] = {0};
+fx* fxSlots[8] = {0};
 #endif
 
 #pragma optimize_for_space // runs only at startup or on parameter-changes
@@ -146,53 +146,53 @@ void audioInit(void) {
 
 	// initialize effects-rack
 	#if (USE_SPECIAL_UPMIXER > 0)
-		// initialize surround upmixing using a stereo-decompositing upmixer
-		float* fxInBuf[2];
-		float* fxOutBuf[6];
+	// initialize surround upmixing using a stereo-decompositing upmixer
+	float* fxInBuf[2];
+	float* fxOutBuf[6];
 
-		fxInBuf[0] = &audioBuffer[TAP_INPUT][0][0];
-		fxInBuf[1] = &audioBuffer[TAP_INPUT][1][0];
+	fxInBuf[0] = &audioBuffer[TAP_INPUT][0][0];
+	fxInBuf[1] = &audioBuffer[TAP_INPUT][1][0];
 
-		fxOutBuf[0] = &audioBuffer[TAP_OUTPUT][0][0];
-		fxOutBuf[1] = &audioBuffer[TAP_OUTPUT][1][0];
-		fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][2][0];
-		fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][3][0];
-		fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][4][0];
-		fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][5][0];
+	fxOutBuf[0] = &audioBuffer[TAP_OUTPUT][0][0];
+	fxOutBuf[1] = &audioBuffer[TAP_OUTPUT][1][0];
+	fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][2][0];
+	fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][3][0];
+	fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][4][0];
+	fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][5][0];
 
-		fxUpmixerInit(fxInBuf, fxOutBuf);
+	fxUpmixerInit(fxInBuf, fxOutBuf);
 	#else
-		// regular stereo-effects
+	// regular stereo-effects
 
-	    //audioFxChangeSlot(0, 0, 2); // install reverb on slot 0
-		//audioFxChangeSlot(1, 1, 2); // install chorus on slot 1
-		//audioFxChangeSlot(2, 2, 2); // install transientshaper on slot 2
-		//audioFxChangeSlot(3, 3, 2); // install overdrive on slot 3
-		//audioFxChangeSlot(4, 4, 2); // install delay on slot 4
-		//audioFxChangeSlot(5, 5, 2); // install MultibandCompressor on slot 5
-		//audioFxChangeSlot(6, 6, 2); // install DynamicEQ on slot 6
-		//audioFxChangeSlot(7, 7, 2); // install demo-FX on slot 7
+	//audioFxChangeSlot(0, 0, 2); // install reverb on slot 0
+	//audioFxChangeSlot(1, 1, 2); // install chorus on slot 1
+	//audioFxChangeSlot(2, 2, 2); // install transientshaper on slot 2
+	//audioFxChangeSlot(3, 3, 2); // install overdrive on slot 3
+	//audioFxChangeSlot(4, 4, 2); // install delay on slot 4
+	//audioFxChangeSlot(5, 5, 2); // install MultibandCompressor on slot 5
+	//audioFxChangeSlot(6, 6, 2); // install DynamicEQ on slot 6
+	//audioFxChangeSlot(7, 7, 2); // install demo-FX on slot 7
 
 		#if USE_RTA == 1
-			rtaInit();
+	rtaInit();
 		#endif
 
-		oscillator[0].re = 1.0f; // phase 0
-		oscillator[1].re = 1.0f;
+	oscillator[0].re = 1.0f; // phase 0
+	oscillator[1].re = 1.0f;
 
-		dsp.oscillatorFreq[0] = 500;
-		dsp.oscillatorFreq[1] = 1000;
-		dsp.oscillatorVolume[0] = 0.5f * 2147483647.0f; // 50% ~ -20dBfs
-		dsp.oscillatorVolume[1] = dsp.oscillatorVolume[0]; // 50% ~ -20dBfs
+	dsp.oscillatorFreq[0] = 500;
+	dsp.oscillatorFreq[1] = 1000;
+	dsp.oscillatorVolume[0] = 0.5f * 2147483647.0f; // 50% ~ -20dBfs
+	dsp.oscillatorVolume[1] = dsp.oscillatorVolume[0]; // 50% ~ -20dBfs
 	#endif
 }
 
 void audioFxData(int fxSlot, float* data, int len) {
 	#if (USE_SPECIAL_UPMIXER == 0)
-		// passthrough data to desired fx-slot
-		if ((fxSlot >= 0) && (fxSlot < 8) && (fxSlots[fxSlot] != NULL)) {
-			fxSlots[fxSlot]->rxData(data, len);
-		}
+	// passthrough data to desired fx-slot
+	if ((fxSlot >= 0) && (fxSlot < 8) && (fxSlots[fxSlot] != NULL)) {
+		fxSlots[fxSlot]->rxData(data, len);
+	}
 	#endif
 }
 
@@ -212,115 +212,121 @@ bool audioCheckFxPresence(int newFxId, int fxId) {
 
 void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 	#if (USE_SPECIAL_UPMIXER == 0)
-		float* fxInBuf[2];
-		float* fxOutBuf[6]; // normal FX uses only 2 channel, but the Surround-Upmixer uses 6
+	float* fxInBuf[2];
+	float* fxOutBuf[6]; // normal FX uses only 2 channel, but the Surround-Upmixer uses 6
 
-		if (channelMode < 1) return;
-		if (channelMode > 2) return;
-		if (fxSlot < 0) return;
-		if (fxSlot > 7) return;
+	if (channelMode < 1) return;
+	if (channelMode > 2) return;
+	if (fxSlot < 0) return;
+	if (fxSlot > 7) return;
 
-		// delete old effect
-		if (fxSlots[fxSlot] != NULL) {
-			delete fxSlots[fxSlot];
-			fxSlots[fxSlot] = 0;
-		}
+	// delete old effect
+	if (fxSlots[fxSlot] != NULL) {
+		delete fxSlots[fxSlot];
+		fxSlots[fxSlot] = 0;
+	}
 
-		// reverb is very demanding -> allow only a single instance
-		if (audioCheckFxPresence(newFxId, FX_REVERB)) { return; };
-		// the matrix-upmixer uses the four surround-output-channels exclusively and can be instantiated only once
-		if (audioCheckFxPresence(newFxId, FX_UPMIXER)) { return; };
-		// defeedback uses lot of heap -> allow only a single instance
-		if (audioCheckFxPresence(newFxId, FX_DEFEEDBACK)) { return; };
+	// reverb is very demanding -> allow only a single instance
+	if (audioCheckFxPresence(newFxId, FX_REVERB)) {
+		return;
+	};
+	// the matrix-upmixer uses the four surround-output-channels exclusively and can be instantiated only once
+	if (audioCheckFxPresence(newFxId, FX_UPMIXER)) {
+		return;
+	};
+	// defeedback uses lot of heap -> allow only a single instance
+	if (audioCheckFxPresence(newFxId, FX_DEFEEDBACK)) {
+		return;
+	};
 
-		// allocate memory for class in non-standard heap
-		//fxSlots[fxSlot] = (fxReverb*)heap_malloc(0, sizeof(fxReverb)); // 0 = heapID
+	// allocate memory for class in non-standard heap
+	//fxSlots[fxSlot] = (fxReverb*)heap_malloc(0, sizeof(fxReverb)); // 0 = heapID
 
-		// set new effect
-		fxInBuf[0] = &audioBuffer[TAP_INPUT][fxSlot * 2][0];
-		fxInBuf[1] = &audioBuffer[TAP_INPUT][fxSlot * 2 + 1][0];
-		fxOutBuf[0] = &audioBuffer[TAP_OUTPUT][fxSlot * 2][0];
-		fxOutBuf[1] = &audioBuffer[TAP_OUTPUT][fxSlot * 2 + 1][0];
+	// set new effect
+	fxInBuf[0] = &audioBuffer[TAP_INPUT][fxSlot * 2][0];
+	fxInBuf[1] = &audioBuffer[TAP_INPUT][fxSlot * 2 + 1][0];
+	fxOutBuf[0] = &audioBuffer[TAP_OUTPUT][fxSlot * 2][0];
+	fxOutBuf[1] = &audioBuffer[TAP_OUTPUT][fxSlot * 2 + 1][0];
 
-		switch (newFxId) {
-			case FX_REVERB:
+	switch (newFxId) {
+		case FX_REVERB:
 				#if FX_USE_REVERB == 1
-					fxSlots[fxSlot] = new fxReverb(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxReverb(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_CHORUS:
-				fxSlots[fxSlot] = new fxChorus(fxSlot, fxInBuf, fxOutBuf, channelMode);
-				break;
-			case FX_TRANSIENTSHAPER:
-				fxSlots[fxSlot] = new fxTransientshaper(fxSlot, fxInBuf, fxOutBuf, channelMode);
-				break;
-			case FX_OVERDRIVE:
+			break;
+		case FX_CHORUS:
+			fxSlots[fxSlot] = new fxChorus(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			break;
+		case FX_TRANSIENTSHAPER:
+			fxSlots[fxSlot] = new fxTransientshaper(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			break;
+		case FX_OVERDRIVE:
 				#if FX_USE_OVERDRIVE == 1
-					fxSlots[fxSlot] = new fxOverdrive(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxOverdrive(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_DELAY:
-				fxSlots[fxSlot] = new fxDelay(fxSlot, fxInBuf, fxOutBuf, channelMode);
-				break;
-			case FX_MULTIBANDCOMPRESSOR:
+			break;
+		case FX_DELAY:
+			fxSlots[fxSlot] = new fxDelay(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			break;
+		case FX_MULTIBANDCOMPRESSOR:
 				#if FX_USE_MULTIBANDCOMPRESSOR == 1
-					fxSlots[fxSlot] = new fxMultibandCompressor(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxMultibandCompressor(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_DEQ:
+			break;
+		case FX_DEQ:
 				#if FX_USE_DYNAMICEQ == 1
-					fxSlots[fxSlot] = new fxDynamicEQ(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxDynamicEQ(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_DEFEEDBACK:
+			break;
+		case FX_DEFEEDBACK:
 				#if FX_USE_DEFEEDBACK == 1
-					fxSlots[fxSlot] = new fxDeFeedback(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxDeFeedback(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_UPMIXER:
+			break;
+		case FX_UPMIXER:
 				#if FX_USE_MATRIXUPMIXER == 1
-					// surround upmixing using a simple matrix-upmixer
+			// surround upmixing using a simple matrix-upmixer
 
-					// route
-					fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
-					fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
-					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
-					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
-					fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+			// route
+			fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
+			fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
+			fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
+			fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
+			fxSlots[fxSlot] = new fxMatrixUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
 				#endif
 				#if FX_USE_UPMIXER == 1
-					// surround upmixing using a simple matrix-upmixer
+			// surround upmixing using a simple matrix-upmixer
 
-					// route
-					fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
-					fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
-					fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
-					fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
-					fxSlots[fxSlot] = new fxUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
+			// route
+			fxOutBuf[2] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_CENTER][0];
+			fxOutBuf[3] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKLEFT][0];
+			fxOutBuf[4] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_BACKRIGHT][0];
+			fxOutBuf[5] = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_UPMIX_LFE][0];
+			fxSlots[fxSlot] = new fxUpmixer(fxSlot, fxInBuf, fxOutBuf, 6); // surround-channels are on the last 4 return-channels
 				#endif
-				break;
-			case FX_GUITARAMP:
+			break;
+		case FX_GUITARAMP:
 				#if FX_USE_GUITARAMP == 1
-					fxSlots[fxSlot] = new fxGuitarAmp(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxGuitarAmp(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_ROOMCAL:
+			break;
+		case FX_ROOMCAL:
 				#if FX_USE_ROOMCAL == 1
-					fxSlots[fxSlot] = new fxRoomCal(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxRoomCal(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			case FX_TRUEEQ:
+			break;
+		case FX_TRUEEQ:
 				#if FX_USE_TRUEEQ == 1
-					fxSlots[fxSlot] = new fxTrueEQ(fxSlot, fxInBuf, fxOutBuf, channelMode);
+			fxSlots[fxSlot] = new fxTrueEQ(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
-				break;
-			//case FX_DEMO:
-			//	fxSlots[fxSlot] = new fxDemo(fxSlot, fxInBuf, fxOutBuf, channelMode);
-			//	break;
-			default:
-				// FX_NONE or undefined
-				break;
-		}
+			break;
+		//case FX_DEMO:
+		//	fxSlots[fxSlot] = new fxDemo(fxSlot, fxInBuf, fxOutBuf, channelMode);
+		//	break;
+		default:
+			// FX_NONE or undefined
+			break;
+	}
 	#endif
 }
 
@@ -405,27 +411,25 @@ void audioProcessData(void) {
 	// process all effects (if fx-slot is occupied)
 
 	#if USE_SPECIAL_UPMIXER > 0
-		// perform stereo-decompositing and 5.1 upmixing
-		fxUpmixerProcess();
+	// perform stereo-decompositing and 5.1 upmixing
+	fxUpmixerProcess();
 	#else
 		#pragma loop_count(8)
-		for (int i = 0; i < 8; i++) {
-			if (fxSlots[i] != NULL) {
-				fxSlots[i]->process();
-			}
+	for (int i = 0; i < 8; i++) {
+		if (fxSlots[i] != NULL) {
+			fxSlots[i]->process();
 		}
+	}
 
 		#if USE_RTA == 1
-			// process the RTA that will be displayed in Meter-Tab of OMC
-			rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
+	// process the RTA that will be displayed in Meter-Tab of OMC
+	rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
 		#endif
 
-		// create sinewave-audio on both oscillator-channels (rotating phasor, no sin() per sample)
-		oscillatorProcess(&oscillator[0], dsp.oscillatorFreq[0], dsp.oscillatorVolume[0], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT][0]);
-		oscillatorProcess(&oscillator[1], dsp.oscillatorFreq[1], dsp.oscillatorVolume[1], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_RIGHT][0]);
+	// create sinewave-audio on both oscillator-channels (rotating phasor, no sin() per sample)
+	oscillatorProcess(&oscillator[0], dsp.oscillatorFreq[0], dsp.oscillatorVolume[0], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_LEFT][0]);
+	oscillatorProcess(&oscillator[1], dsp.oscillatorFreq[1], dsp.oscillatorVolume[1], &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_OSC_RIGHT][0]);
 	#endif
-
-
 
 
 	// ========================================================

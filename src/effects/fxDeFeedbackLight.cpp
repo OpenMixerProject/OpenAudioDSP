@@ -47,11 +47,10 @@ fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int chan
 }
 
 fxDeFeedback::~fxDeFeedback() {
-    // destructor
+	// destructor
 }
 
 void fxDeFeedback::setParameters(float delayMs) {
-
 }
 
 void fxDeFeedback::rxData(float data[], int len) {
@@ -60,26 +59,26 @@ void fxDeFeedback::rxData(float data[], int len) {
 
 float fxDeFeedback::nn_inference_scalar(float* __restrict input) {
 	float hidden[(SAMPLES_IN_BUFFER * 2)];
-    float logit = nn_bias_out;
+	float logit = nn_bias_out;
 
-    // Step 1: Input -> Hidden (ReLU)
-    for (int i = 0; i < (SAMPLES_IN_BUFFER * 2); i++) {
-        float sum = nn_bias_h[i];
-        for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-            sum += input[s] * nn_weights_ih[i][s];
-        }
-        hidden[i] = (sum > 0.0f) ? sum : 0.0f;
-    }
+	// Step 1: Input -> Hidden (ReLU)
+	for (int i = 0; i < (SAMPLES_IN_BUFFER * 2); i++) {
+		float sum = nn_bias_h[i];
+		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+			sum += input[s] * nn_weights_ih[i][s];
+		}
+		hidden[i] = (sum > 0.0f) ? sum : 0.0f;
+	}
 
-    // Step 2: Hidden -> Output Logit
-    for (int i = 0; i < (SAMPLES_IN_BUFFER * 2); i++) {
-        logit += hidden[i] * nn_weights_ho[i];
-    }
+	// Step 2: Hidden -> Output Logit
+	for (int i = 0; i < (SAMPLES_IN_BUFFER * 2); i++) {
+		logit += hidden[i] * nn_weights_ho[i];
+	}
 
-    // Step 3: Sigmoid-Activation
-    float probability = 1.0f / (1.0f + expf(-logit));
+	// Step 3: Sigmoid-Activation
+	float probability = 1.0f / (1.0f + expf(-logit));
 
-    return probability;
+	return probability;
 }
 
 void fxDeFeedback::process() {
@@ -90,7 +89,7 @@ void fxDeFeedback::process() {
 			}
 			if (_historyRst < (TAPS + SAMPLES_IN_BUFFER)) {
 				_history[_historyRst++] = 0.0;
-			}else{
+			} else {
 				_startup = false;
 			}
 		}
@@ -99,7 +98,7 @@ void fxDeFeedback::process() {
 	}
 
 	// Step 1: LMS Loop
-    // Step 1: AI decides: is it feedback (1.0) or regular audio (0.0)
+	// Step 1: AI decides: is it feedback (1.0) or regular audio (0.0)
 
 	// use a limiter for the input-signal
 	float inputDb = helperFcn_lin2db(fabsf(_bufIn[0][0]) * INT32_TO_FLOAT_NORM);
@@ -115,75 +114,73 @@ void fxDeFeedback::process() {
 	}
 
 
-    float ai_decision = nn_inference_scalar(&bufLimitedNormalized[0]); // input has to be normalized to -1.0 ... +1.0
+	float ai_decision = nn_inference_scalar(&bufLimitedNormalized[0]); // input has to be normalized to -1.0 ... +1.0
 
 	// map the decision to a small learning-rate. Important: this value
 	// has to be 0 when we want normal audio
-    float current_mu = ai_decision * MU_MAX;
+	float current_mu = ai_decision * MU_MAX;
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        // Step 2: simple FIR Filter for prediction
-        float pred = 0;
-        for(int i = 0; i < TAPS; i++) {
-            pred += _weights[i] * _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
-        }
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		// Step 2: simple FIR Filter for prediction
+		float pred = 0;
+		for (int i = 0; i < TAPS; i++) {
+			pred += _weights[i] * _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
+		}
 
-        float error = (_bufIn[0][s] * INT32_TO_FLOAT_NORM) - pred;
-        _bufOut[0][s] = error;
+		float error = (_bufIn[0][s] * INT32_TO_FLOAT_NORM) - pred;
+		_bufOut[0][s] = error;
 
-        // Step 3: NLMS Update (Energy-Normalizing for stability)
-        float energy = 0;
-        for(int i = 0; i < TAPS; i++) {
-            float h = _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
-            energy += h * h;
-        }
-        energy += 0.01f; // small bias to prevent a DIV/0
+		// Step 3: NLMS Update (Energy-Normalizing for stability)
+		float energy = 0;
+		for (int i = 0; i < TAPS; i++) {
+			float h = _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
+			energy += h * h;
+		}
+		energy += 0.01f; // small bias to prevent a DIV/0
 
-        float step = current_mu / energy;
+		float step = current_mu / energy;
 
-        // Step 4: update of the weights
+		// Step 4: update of the weights
 		#pragma loop_count(TAPS)
-        for (int i = 0; i < TAPS; i++) {
-            _weights[i] = (_weights[i] * LEAKAGE) + step * error * _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
-        }
-    }
+		for (int i = 0; i < TAPS; i++) {
+			_weights[i] = (_weights[i] * LEAKAGE) + step * error * _history[i + (SAMPLES_IN_BUFFER - 1 - s)];
+		}
+	}
 
-    // Step 5: update the history
-    memmove(&_history[SAMPLES_IN_BUFFER], &_history[0], TAPS * sizeof(float));
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _history[SAMPLES_IN_BUFFER - 1 - s] = _bufOut[0][s];
-    }
-
+	// Step 5: update the history
+	memmove(&_history[SAMPLES_IN_BUFFER], &_history[0], TAPS * sizeof(float));
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_history[SAMPLES_IN_BUFFER - 1 - s] = _bufOut[0][s];
+	}
 
 
 	// Last Step: intervention logic with a hard threshold
-    float targetGain = 1;
+	float targetGain = 1;
 	if (ai_decision > INTERVENTION_THRESHOLD) {
 		// damp the output-signal
 		targetGain = 0;
 
 		// fast attack
 		_envelope += 0.1f * (targetGain - _envelope);
-	}else{
+	} else {
 		// slow release of filter
 		_envelope += 0.01f * (targetGain - _envelope);
 	}
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[0][s] *= _envelope; // hard damping during feedback
-    }
-
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] *= _envelope; // hard damping during feedback
+	}
 
 
 	// rescale back to 32-bit
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[0][s] *= 2147483647.0f;
-    }
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[0][s] *= 2147483647.0f;
+	}
 
 	// copy data to second channel
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        _bufOut[1][s] = _bufOut[0][s];
-    }
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		_bufOut[1][s] = _bufOut[0][s];
+	}
 }
 
 #endif

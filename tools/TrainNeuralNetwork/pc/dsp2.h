@@ -8,6 +8,8 @@
 #include <string.h>
 #include "defines.h"
 #include "helperFcn.h"
-typedef struct { float samplerate; } sDsp;
+typedef struct {
+	float samplerate;
+} sDsp;
 extern sDsp dsp;
 #endif

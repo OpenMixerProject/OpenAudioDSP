@@ -48,35 +48,35 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					break;
 				case 'u': // update-packet
 					#if USE_SPI_TXD_MODE == 0
-						spiCommData[0] = DSP_VERSION;
-						memcpy(&spiCommData[1], &cyclesTotal, sizeof(uint32_t));
-						spiCommData[2] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
-						spiSendArray('s', 'u', 0, 3, &spiCommData[0]);
+					spiCommData[0] = DSP_VERSION;
+					memcpy(&spiCommData[1], &cyclesTotal, sizeof(uint32_t));
+					spiCommData[2] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
+					spiSendArray('s', 'u', 0, 3, &spiCommData[0]);
 					#elif USE_SPI_TXD_MODE == 1
-						parameter = 0x0000002A; // *
-						memcpy(&spiCommData[0], &parameter, sizeof(uint32_t));
+					parameter = 0x0000002A; // *
+					memcpy(&spiCommData[0], &parameter, sizeof(uint32_t));
 
-						_classId = 's';
-						_channel = 'u';
-						_index = 0;
-						_valueCount = 3;
-						parameter = (_valueCount << 24) + (_index << 16) + (_channel << 8) + _classId;
-						memcpy(&spiCommData[1], &parameter, sizeof(uint32_t));
-						parameter = 0x00000023; // #
-						memcpy(&spiCommData[5], &parameter, sizeof(uint32_t));
+					_classId = 's';
+					_channel = 'u';
+					_index = 0;
+					_valueCount = 3;
+					parameter = (_valueCount << 24) + (_index << 16) + (_channel << 8) + _classId;
+					memcpy(&spiCommData[1], &parameter, sizeof(uint32_t));
+					parameter = 0x00000023; // #
+					memcpy(&spiCommData[5], &parameter, sizeof(uint32_t));
 
-						spiCommData[2] = DSP_VERSION;
-						memcpy(&spiCommData[3], &cyclesTotal, sizeof(uint32_t));
-						spiCommData[4] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
+					spiCommData[2] = DSP_VERSION;
+					memcpy(&spiCommData[3], &cyclesTotal, sizeof(uint32_t));
+					spiCommData[4] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
 
-						spiDmaBegin((unsigned int*)&spiCommData[0], _valueCount + 3, false);
+					spiDmaBegin((unsigned int*)&spiCommData[0], _valueCount + 3, false);
 					#elif USE_SPI_TXD_MODE == 2
-						spiCommData[2] = DSP_VERSION;
-						memcpy(&spiCommData[3], &cyclesTotal, sizeof(uint32_t));
-						spiCommData[4] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
-						spiCommData[5] = audioGlitchCounter;
+					spiCommData[2] = DSP_VERSION;
+					memcpy(&spiCommData[3], &cyclesTotal, sizeof(uint32_t));
+					spiCommData[4] = heap_space_unused(0); // returns free heap in 32-bit words. ID=0: internal RAM, ID=1: external SDRAM
+					spiCommData[5] = audioGlitchCounter;
 
-						spiDmaBegin((unsigned int*)&spiCommData[0], 6, false); // start DMA-transmission and transmit the first 4 elements of spiCommData
+					spiDmaBegin((unsigned int*)&spiCommData[0], 6, false); // start DMA-transmission and transmit the first 4 elements of spiCommData
 						// after this the DMA-chain will switch to the next spi_tcb
 					#endif
 					break;
@@ -112,7 +112,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				case 42:
 					// LED Control
 					if (valueCount == 1) {
-						switch(intValues[0]) {
+						switch (intValues[0]) {
 							case 0:
 								break;
 							case 1:

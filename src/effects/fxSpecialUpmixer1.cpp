@@ -65,20 +65,20 @@
 	#error "fxUpmixer: FX_UPMIX_HOP must be a multiple of SAMPLES_IN_BUFFER"
 #endif
 
-#define N_FFT		FX_UPMIX_WINDOW_LEN
-#define N_HALF		(FX_UPMIX_WINDOW_LEN / 2)
-#define N_MASK		(FX_UPMIX_WINDOW_LEN - 1)
-#define N_CHUNKS	(FX_UPMIX_SLOTS - 5)
+#define N_FFT FX_UPMIX_WINDOW_LEN
+#define N_HALF (FX_UPMIX_WINDOW_LEN / 2)
+#define N_MASK (FX_UPMIX_WINDOW_LEN - 1)
+#define N_CHUNKS (FX_UPMIX_SLOTS - 5)
 
 float* __restrict _bufIn[2];
 float* __restrict _bufOut[6];
 
 // ---- time domain buffers -----------------------------------------------------
-float pm upmixWindow[N_FFT];					// periodic Hann, used for analysis and synthesis
-float dm upmixInRing[2][N_FFT];				// last N input samples (ring)
-float dm upmixOla[5][N_FFT];					// overlap-add accumulators (ring): L, R, C, BL, BR
-int upmixInPos = 0;							// write position in upmixInRing
-int upmixOlaPos = 0;							// start of the H finished samples in upmixOla
+float pm upmixWindow[N_FFT];     // periodic Hann, used for analysis and synthesis
+float dm upmixInRing[2][N_FFT];    // last N input samples (ring)
+float dm upmixOla[5][N_FFT];     // overlap-add accumulators (ring): L, R, C, BL, BR
+int upmixInPos = 0;       // write position in upmixInRing
+int upmixOlaPos = 0;       // start of the H finished samples in upmixOla
 int upmixSlot = 0;
 
 // ---- FFT buffers (real in dm, imag in pm, aligned to N) ------------------------
@@ -105,12 +105,12 @@ float dm upmixTwid_re[N_HALF];
 float pm upmixTwid_im[N_HALF];
 
 // ---- per-bin state and static per-bin gains -------------------------------------
-float dm upmixPowL[FX_UPMIX_BINS];			// smoothed power left
-float dm upmixPowR[FX_UPMIX_BINS];			// smoothed power right
-float pm upmixBinW[FX_UPMIX_BINS];			// band weight w(k) (1 = upmix, 0 = bypass)
-float pm upmixBinF[2][FX_UPMIX_BINS];			// w(k) * gainAmbFront * H_Fr(k), left/right
-float pm upmixBinR[2][FX_UPMIX_BINS];			// w(k) * gainAmbRear  * H_Rr(k), left/right
-float upmixHarRe = 0.0f;					// H_AR = e^(j*dBeta)
+float dm upmixPowL[FX_UPMIX_BINS];   // smoothed power left
+float dm upmixPowR[FX_UPMIX_BINS];   // smoothed power right
+float pm upmixBinW[FX_UPMIX_BINS];   // band weight w(k) (1 = upmix, 0 = bypass)
+float pm upmixBinF[2][FX_UPMIX_BINS];   // w(k) * gainAmbFront * H_Fr(k), left/right
+float pm upmixBinR[2][FX_UPMIX_BINS];   // w(k) * gainAmbRear  * H_Rr(k), left/right
+float upmixHarRe = 0.0f;     // H_AR = e^(j*dBeta)
 float upmixHarIm = 1.0f;
 float upmixLambda = 0.0f;
 float upmixOneMinusLambda = 1.0f;
@@ -127,10 +127,10 @@ float lfeB0, lfeB1, lfeB2, lfeA1, lfeA2;
 float lfeZ1 = 0.0f, lfeZ2 = 0.0f;
 
 // constants
-#define UPMIX_EPS			1e-12f
-#define UPMIX_COS30			0.8660254037844386f
+#define UPMIX_EPS 1e-12f
+#define UPMIX_COS30 0.8660254037844386f
 // 1/1.5: Hann^2 at 75 % overlap sums to 1.5
-#define UPMIX_OLA_SCALE		0.6666666666666667f
+#define UPMIX_OLA_SCALE 0.6666666666666667f
 
 // ============================================================================
 // init helpers
@@ -138,7 +138,7 @@ float lfeZ1 = 0.0f, lfeZ2 = 0.0f;
 static unsigned int upmixRandState = FX_UPMIX_RANDOM_SEED;
 static float upmixRandUniform() {
 	upmixRandState = upmixRandState * 1664525u + 1013904223u;
-	return (float)(upmixRandState >> 8) * (1.0f / 16777216.0f);	// [0, 1)
+	return (float)(upmixRandState >> 8) * (1.0f / 16777216.0f); // [0, 1)
 }
 static float upmixRandGauss() {
 	// sum of 4 uniforms -> mean 2, var 4/12 -> normalise to unit variance
@@ -149,21 +149,21 @@ static float upmixRandGauss() {
 // raised cosine over one octave in log2(f), centred at fc: 0 below, 1 above
 static float upmixSoftStep(float f, float fc) {
 	if (f <= 0.0f) return 0.0f;
-	float t = logf(f / fc) * 1.44269504f;	// -0.5 .. +0.5 is the transition
+	float t = logf(f / fc) * 1.44269504f; // -0.5 .. +0.5 is the transition
 	if (t <= -0.5f) return 0.0f;
 	if (t >= 0.5f) return 1.0f;
 	return 0.5f + 0.5f * sinf(3.14159265f * t);
 }
 
 void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
-	_bufIn[0] = bufIn[0];	// input left
-	_bufIn[1] = bufIn[1];	// input right
-	_bufOut[0] = bufOut[0];	// left
-	_bufOut[1] = bufOut[1];	// right
-	_bufOut[2] = bufOut[2];	// center
-	_bufOut[3] = bufOut[3];	// back-left
-	_bufOut[4] = bufOut[4];	// back-right
-	_bufOut[5] = bufOut[5];	// LFE
+	_bufIn[0] = bufIn[0]; // input left
+	_bufIn[1] = bufIn[1]; // input right
+	_bufOut[0] = bufOut[0]; // left
+	_bufOut[1] = bufOut[1]; // right
+	_bufOut[2] = bufOut[2]; // center
+	_bufOut[3] = bufOut[3]; // back-left
+	_bufOut[4] = bufOut[4]; // back-right
+	_bufOut[5] = bufOut[5]; // LFE
 
 	// periodic Hann (gen_hanning() is the symmetric N-1 version and not exactly COLA)
 	for (int i = 0; i < N_FFT; i++) {
@@ -198,7 +198,7 @@ void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 
 		// band weight: 1 inside [LOW, HIGH], soft one-octave transitions
 		float w = upmixSoftStep(f, FX_UPMIX_BAND_LOW_HZ) * (1.0f - upmixSoftStep(f, FX_UPMIX_BAND_HIGH_HZ));
-		if ((k == 0) || (k == N_HALF)) w = 0.0f;	// DC and Nyquist always bypass
+		if ((k == 0) || (k == N_HALF)) w = 0.0f; // DC and Nyquist always bypass
 
 		// decorrelation strength gamma(f): flat top, 2nd order roll-off at both ends
 		float rl = f / FX_UPMIX_DECORR_LOW_HZ;
@@ -231,7 +231,7 @@ void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 	{
 		float w0 = 2.0f * 3.14159265358979f * FX_UPMIX_LFE_CUTOFF_HZ / (float)FX_UPMIXER_SAMPLING_RATE;
 		float cw = cosf(w0);
-		float alpha = sinf(w0) * 0.70710678f;	// sin(w0) / (2*Q)
+		float alpha = sinf(w0) * 0.70710678f; // sin(w0) / (2*Q)
 		float a0inv = 1.0f / (1.0f + alpha);
 		lfeB0 = 0.5f * (1.0f - cw) * a0inv;
 		lfeB1 = (1.0f - cw) * a0inv;
@@ -249,7 +249,7 @@ void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 
 // copy the last N input samples (oldest first) windowed into A/B and run the FFT
 static void upmixAnalysis() {
-	int n1 = N_FFT - upmixInPos;	// samples from upmixInPos to end of ring
+	int n1 = N_FFT - upmixInPos; // samples from upmixInPos to end of ring
 	for (int ch = 0; ch < 2; ch++) {
 		float* dst = (ch == 0) ? &upmixA_re[0] : &upmixB_re[0];
 		const float* src = &upmixInRing[ch][0];
@@ -269,16 +269,21 @@ static void upmixAnalysis() {
 // write one bin of the three packed output spectra (Y = a + j*b with a, b Hermitian)
 // a = (ar, ai), b = (br, bi):  Y[k] = (ar - bi) + j(ai + br),  Y[N-k] = (ar + bi) + j(br - ai)
 #define UPMIX_PACK(RE, IM, k, ar, ai, br, bi) \
-	RE[k] = (ar) - (bi); IM[k] = (ai) + (br); \
-	RE[N_FFT - (k)] = (ar) + (bi); IM[N_FFT - (k)] = (br) - (ai);
+	RE[k] = (ar) - (bi); \
+	IM[k] = (ai) + (br); \
+	RE[N_FFT - (k)] = (ar) + (bi); \
+	IM[N_FFT - (k)] = (br) - (ai);
 
 // DC / Nyquist: purely real, bypass only (w = 0 there)
 static void upmixEdgeBin(int k) {
 	float xl = upmixA_re[k] * UPMIX_OLA_SCALE;
 	float xr = upmixB_re[k] * UPMIX_OLA_SCALE;
-	upmixA_re[k] = xl;   upmixA_im[k] = xr;		// L + j*R
-	upmixB_re[k] = 0.0f; upmixB_im[k] = 0.0f;	// C + j*BL
-	upmixC_re[k] = 0.0f; upmixC_im[k] = 0.0f;	// BR
+	upmixA_re[k] = xl;
+	upmixA_im[k] = xr;  // L + j*R
+	upmixB_re[k] = 0.0f;
+	upmixB_im[k] = 0.0f; // C + j*BL
+	upmixC_re[k] = 0.0f;
+	upmixC_im[k] = 0.0f; // BR
 }
 
 static void upmixProcessBins(int k0, int k1) {
@@ -287,9 +292,9 @@ static void upmixProcessBins(int k0, int k1) {
 
 	for (int k = k0; k < k1; k++) {
 		// input spectra (OLA normalisation folded in here)
-		float a = upmixA_re[k] * UPMIX_OLA_SCALE;	// XL
+		float a = upmixA_re[k] * UPMIX_OLA_SCALE; // XL
 		float b = upmixA_im[k] * UPMIX_OLA_SCALE;
-		float c = upmixB_re[k] * UPMIX_OLA_SCALE;	// XR
+		float c = upmixB_re[k] * UPMIX_OLA_SCALE; // XR
 		float d = upmixB_im[k] * UPMIX_OLA_SCALE;
 
 		// 1) power, recursive smoothing (4.17)
@@ -297,31 +302,31 @@ static void upmixProcessBins(int k0, int k1) {
 		float pR = lam * upmixPowR[k] + oml * (c * c + d * d);
 		upmixPowL[k] = pL;
 		upmixPowR[k] = pR;
-		pL += UPMIX_EPS;	// silence -> centre, avoids 0/0
+		pL += UPMIX_EPS; // silence -> centre, avoids 0/0
 		pR += UPMIX_EPS;
 
 		// 2) panning coefficients (4.20, 4.21) and position index (4.22)
 		float invSum = 1.0f / (pL + pR);
 		float gL = sqrtf(pL * invSum);
 		float gR = sqrtf(pR * invSum);
-		float psi = (gR - gL) / (gR + gL);			// -1 = left ... +1 = right
+		float psi = (gR - gL) / (gR + gL);   // -1 = left ... +1 = right
 
 		// 3) direct / ambient decomposition (4.27, 4.28) with H_AL = 1, H_AR = e^(j*dBeta)
 		//    den = H_AR*gL - gR,  |den|^2 = 1 - 2*gL*gR*cos(dBeta) >= 1 for dBeta >= 90 deg
 		float denr = upmixHarRe * gL - gR;
 		float deni = upmixHarIm * gL;
 		float invDen2 = 1.0f / (denr * denr + deni * deni);
-		denr *= invDen2;							// conj(den) / |den|^2 = 1/den
+		denr *= invDen2;       // conj(den) / |den|^2 = 1/den
 		deni = -deni * invDen2;
-		float nr = upmixHarRe * a - upmixHarIm * b - c;	// H_AR*XL - XR
+		float nr = upmixHarRe * a - upmixHarIm * b - c; // H_AR*XL - XR
 		float ni = upmixHarRe * b + upmixHarIm * a - d;
-		float sr = nr * denr - ni * deni;			// S = (H_AR*XL - XR) / den
+		float sr = nr * denr - ni * deni;   // S = (H_AR*XL - XR) / den
 		float si = nr * deni + ni * denr;
-		float dr = gL * c - gR * a;					// D = gL*XR - gR*XL
+		float dr = gL * c - gR * a;     // D = gL*XR - gR*XL
 		float di = gL * d - gR * b;
-		float ar = dr * denr - di * deni;			// A = D / den  (= A_L)
+		float ar = dr * denr - di * deni;   // A = D / den  (= A_L)
 		float ai = dr * deni + di * denr;
-		float a2r = upmixHarRe * ar - upmixHarIm * ai;	// A_R = H_AR * A
+		float a2r = upmixHarRe * ar - upmixHarIm * ai; // A_R = H_AR * A
 		float a2i = upmixHarRe * ai + upmixHarIm * ar;
 
 		// 4) VBAP on C (0 deg) and L/R (+-30 deg), source angle asin(0.5*Psi) (5.1, 5.2)
@@ -369,7 +374,7 @@ static void upmixOverlapAdd() {
 	}
 	upmixOlaPos = (upmixOlaPos + FX_UPMIX_HOP) & N_MASK;
 
-	const float* src[5] = { &upmixA_re[0], &upmixA_im[0], &upmixB_re[0], &upmixB_im[0], &upmixC_re[0] };
+	const float* src[5] = {&upmixA_re[0], &upmixA_im[0], &upmixB_re[0], &upmixB_im[0], &upmixC_re[0]};
 	int n1 = N_FFT - upmixOlaPos;
 	for (int ch = 0; ch < 5; ch++) {
 		float* acc = &upmixOla[ch][0];
@@ -402,7 +407,7 @@ static void upmixDoWork(int slot) {
 	} else if (slot == N_CHUNKS + 3) {
 		ifftf(&upmixC_re[0], &upmixC_im[0], &upmixTmp_re[0], &upmixTmp_im[0], &upmixTwid_re[0], &upmixTwid_im[0], N_FFT);
 	} else {
-		upmixOverlapAdd();	// last slot
+		upmixOverlapAdd(); // last slot
 	}
 }
 
@@ -424,9 +429,9 @@ void fxUpmixerProcess() {
 
 	// output: finished samples of the previous frame
 	const int o = upmixOlaPos + slot * SAMPLES_IN_BUFFER;
-	memcpy(_bufOut[0], &upmixOla[0][o], SAMPLES_IN_BUFFER * sizeof(float));	// left
-	memcpy(_bufOut[1], &upmixOla[1][o], SAMPLES_IN_BUFFER * sizeof(float));	// right
-	memcpy(_bufOut[2], &upmixOla[2][o], SAMPLES_IN_BUFFER * sizeof(float));	// center
+	memcpy(_bufOut[0], &upmixOla[0][o], SAMPLES_IN_BUFFER * sizeof(float)); // left
+	memcpy(_bufOut[1], &upmixOla[1][o], SAMPLES_IN_BUFFER * sizeof(float)); // right
+	memcpy(_bufOut[2], &upmixOla[2][o], SAMPLES_IN_BUFFER * sizeof(float)); // center
 
 	// rear delay
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
@@ -439,13 +444,21 @@ void fxUpmixerProcess() {
 	}
 	int tailL = delayLineHead - SAMPLES_IN_BUFFER - (FX_UPMIXER_DELAY_BACKLEFT_MS * FX_UPMIXER_SAMPLING_RATE / 1000);
 	int tailR = delayLineHead - SAMPLES_IN_BUFFER - (FX_UPMIXER_DELAY_BACKRIGHT_MS * FX_UPMIXER_SAMPLING_RATE / 1000);
-	if (tailL < 0) { tailL += FX_UPMIXER_BUFFER_SIZE; }
-	if (tailR < 0) { tailR += FX_UPMIXER_BUFFER_SIZE; }
+	if (tailL < 0) {
+		tailL += FX_UPMIXER_BUFFER_SIZE;
+	}
+	if (tailR < 0) {
+		tailR += FX_UPMIXER_BUFFER_SIZE;
+	}
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		_bufOut[3][s] = delayLineBackLeft[tailL++];
-		if (tailL == FX_UPMIXER_BUFFER_SIZE) { tailL = 0; }
+		if (tailL == FX_UPMIXER_BUFFER_SIZE) {
+			tailL = 0;
+		}
 		_bufOut[4][s] = delayLineBackRight[tailR++];
-		if (tailR == FX_UPMIXER_BUFFER_SIZE) { tailR = 0; }
+		if (tailR == FX_UPMIXER_BUFFER_SIZE) {
+			tailR = 0;
+		}
 	}
 
 	// LFE: delayed by the STFT latency, then 2nd order lowpass (TDF-II)
@@ -454,7 +467,9 @@ void fxUpmixerProcess() {
 		float x = lfeDelay[lfeDelayPos];
 		lfeDelay[lfeDelayPos] = (_bufIn[0][s] + _bufIn[1][s]) * 0.5f;
 		lfeDelayPos++;
-		if (lfeDelayPos == FX_UPMIX_LATENCY) { lfeDelayPos = 0; }
+		if (lfeDelayPos == FX_UPMIX_LATENCY) {
+			lfeDelayPos = 0;
+		}
 
 		float y = lfeB0 * x + lfeZ1;
 		lfeZ1 = lfeB1 * x - lfeA1 * y + lfeZ2;

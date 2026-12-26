@@ -3,12 +3,12 @@
 
 #include "fxBase.h"
 
-#define FX_REVERB_INT_CHAN			8	// must be a power of 2, so 2, 4, 8, .... Code has optimized function for 8 parallel channels at the moment
-#define FX_REVERB_DIFFUSION_STEPS	4	// 1,2,3,4,...
-#define FX_REVERB_AVERAGE_OUTPUT	1	// 0=take fxOut as left/right directly, 1=mixdown multichannel-fxOut to stereo
-#define FX_REVERB_ALTERNATIVE_RND	0	// 0=use internal rand() function, 1=use bitshifting chaos (alternative sounds more metallic... not a good choice :-) )
-#define FX_REVERB_ALTERNATIVE_POW	0	// 0=use internal powf() function, 1=use approximation (approximation seems to be slower compared to internal powf())
-#define FX_REVERB_SET_PARAMETERS	0	// 0=only rxData() (parameters pre-calculated by x32ctrl), 1=also compile the human-friendly setParameters() (costs program-memory)
+#define FX_REVERB_INT_CHAN 8 // must be a power of 2, so 2, 4, 8, .... Code has optimized function for 8 parallel channels at the moment
+#define FX_REVERB_DIFFUSION_STEPS 4 // 1,2,3,4,...
+#define FX_REVERB_AVERAGE_OUTPUT 1 // 0=take fxOut as left/right directly, 1=mixdown multichannel-fxOut to stereo
+#define FX_REVERB_ALTERNATIVE_RND 0 // 0=use internal rand() function, 1=use bitshifting chaos (alternative sounds more metallic... not a good choice :-) )
+#define FX_REVERB_ALTERNATIVE_POW 0 // 0=use internal powf() function, 1=use approximation (approximation seems to be slower compared to internal powf())
+#define FX_REVERB_SET_PARAMETERS 0 // 0=only rxData() (parameters pre-calculated by x32ctrl), 1=also compile the human-friendly setParameters() (costs program-memory)
 
 // Memory-demand of the 8-channel Reverb @ 48kHz (SHARC: sizeof(float) = 1, _memoryAddress counts 32-bit words):
 //
@@ -31,17 +31,17 @@
 //     (on average 4.5/8 of the old size).
 // The feedback delay-lines (~80% of the memory) are untouched as they define the sound.
 #if FX_REVERB_DIFFUSION_STEPS == 1
-	#define FX_REVERB_DELAY_MS_MAX		780
+	#define FX_REVERB_DELAY_MS_MAX 780
 #elif FX_REVERB_DIFFUSION_STEPS == 2
-	#define FX_REVERB_DELAY_MS_MAX		711
+	#define FX_REVERB_DELAY_MS_MAX 711
 #elif FX_REVERB_DIFFUSION_STEPS == 3
-	#define FX_REVERB_DELAY_MS_MAX		656
+	#define FX_REVERB_DELAY_MS_MAX 656
 #elif FX_REVERB_DIFFUSION_STEPS == 4
-	#define FX_REVERB_DELAY_MS_MAX		628
+	#define FX_REVERB_DELAY_MS_MAX 628
 #else
-	#define FX_REVERB_DELAY_MS_MAX		DEFINE YOUR MAXIMUM DELAY HERE
+	#define FX_REVERB_DELAY_MS_MAX DEFINE YOUR MAXIMUM DELAY HERE
 #endif
-#define FX_REVERB_BUFFER_SIZE 		((SAMPLERATE_MAX * FX_REVERB_DELAY_MS_MAX) / 1000)
+#define FX_REVERB_BUFFER_SIZE ((SAMPLERATE_MAX * FX_REVERB_DELAY_MS_MAX) / 1000)
 
 // Note: the startup-phase in process() clears the complete external memory of the effect
 // (1024 words per block) before the effect starts, independent of SAMPLES_IN_BUFFER.
@@ -49,25 +49,25 @@
 // some hadamard-scalings for common channel-count
 // FX_REVERB_HADAMARD_SCALING = sqrtf(1.0f / FX_REVERB_INT_CHAN)
 #if FX_REVERB_INT_CHAN == 2
-	#define FX_REVERB_HADAMARD_SCALING	0.7071067811865475244f	// 1 / sqrt(2)
-	#define FX_REVERB_INT_CHAN_LOG2		1
+	#define FX_REVERB_HADAMARD_SCALING 0.7071067811865475244f // 1 / sqrt(2)
+	#define FX_REVERB_INT_CHAN_LOG2 1
 #elif FX_REVERB_INT_CHAN == 4
-	#define FX_REVERB_HADAMARD_SCALING	0.5f	// 1 / sqrt(4)
-	#define FX_REVERB_INT_CHAN_LOG2		2
+	#define FX_REVERB_HADAMARD_SCALING 0.5f // 1 / sqrt(4)
+	#define FX_REVERB_INT_CHAN_LOG2 2
 #elif FX_REVERB_INT_CHAN == 8
-	#define FX_REVERB_HADAMARD_SCALING	0.3535533905932737f	// 1 / sqrt(8)
-	#define FX_REVERB_INT_CHAN_LOG2		3
+	#define FX_REVERB_HADAMARD_SCALING 0.3535533905932737f // 1 / sqrt(8)
+	#define FX_REVERB_INT_CHAN_LOG2 3
 #elif FX_REVERB_INT_CHAN == 16
-	#define FX_REVERB_HADAMARD_SCALING	0.25f	// 1 / sqrt(16)
-	#define FX_REVERB_INT_CHAN_LOG2		4
+	#define FX_REVERB_HADAMARD_SCALING 0.25f // 1 / sqrt(16)
+	#define FX_REVERB_INT_CHAN_LOG2 4
 #else
 	#error FX_REVERB_INT_CHAN must be 2, 4, 8 or 16
 #endif
 
 typedef struct {
-	float* memory;			// first diffusion-step: points to the shared input-line (left/right)
-	int memoryLength;		// individual length per diffusor-line
-	int head;				// individual head-pointer per diffusor-line
+	float* memory;   // first diffusion-step: points to the shared input-line (left/right)
+	int memoryLength;  // individual length per diffusor-line
+	int head;    // individual head-pointer per diffusor-line
 	int delayLineTailOffset; // tail will be calculated relative to head: tail = (head - tailOffset)
 } sDiffusor;
 
@@ -80,36 +80,36 @@ typedef struct {
 } sDelay;
 
 class fxReverb : public fx {
-    public:
-        fxReverb(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
-        ~fxReverb();
+  public:
+	fxReverb(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
+	~fxReverb();
 		#if FX_REVERB_SET_PARAMETERS == 1
-        void setParameters(float roomSizeMs, float rt60, float feedbackLowPassFreq, float dry, float wet); // Size in ms, Reverberation Time to -60dB, Frequency for feedback-loop, dry, wet
+	void setParameters(float roomSizeMs, float rt60, float feedbackLowPassFreq, float dry, float wet); // Size in ms, Reverberation Time to -60dB, Frequency for feedback-loop, dry, wet
 		#endif
-        void rxData(float data[], int len);
-        fxType getType() { return FX_REVERB; };
-        void process();
-    private:
-        void calcDiffusors(float roomSizeMs);
-        void calcFeedbackDelays(float delaySamplesBase);
+	void rxData(float data[], int len);
+	fxType getType() { return FX_REVERB; };
+	void process();
+  private:
+	void calcDiffusors(float roomSizeMs);
+	void calcFeedbackDelays(float delaySamplesBase);
 
-        sDiffusor _diffusor[FX_REVERB_DIFFUSION_STEPS][FX_REVERB_INT_CHAN];
-        float _diffusorGain[FX_REVERB_DIFFUSION_STEPS][FX_REVERB_INT_CHAN]; // +/- hadamard-scaling (includes the random polarity-flip)
+	sDiffusor _diffusor[FX_REVERB_DIFFUSION_STEPS][FX_REVERB_INT_CHAN];
+	float _diffusorGain[FX_REVERB_DIFFUSION_STEPS][FX_REVERB_INT_CHAN]; // +/- hadamard-scaling (includes the random polarity-flip)
 
-    	sDelay _delay[FX_REVERB_INT_CHAN];
-    	float _delayLowPassCoeff;
-    	float _feedbackDecayGain;
+	sDelay _delay[FX_REVERB_INT_CHAN];
+	float _delayLowPassCoeff;
+	float _feedbackDecayGain;
 
-    	float _dry;
-    	float _wet;
+	float _dry;
+	float _wet;
 
-		float* _extMem;
-		int _extMemSize;
-		int _extMemClearPos;
+	float* _extMem;
+	int _extMemSize;
+	int _extMemClearPos;
 
-    	// temporary storages
-    	float _fxBuf[FX_REVERB_INT_CHAN];
-    	float _fxBufOutput[FX_REVERB_INT_CHAN];
+	// temporary storages
+	float _fxBuf[FX_REVERB_INT_CHAN];
+	float _fxBufOutput[FX_REVERB_INT_CHAN];
 };
 
 /*

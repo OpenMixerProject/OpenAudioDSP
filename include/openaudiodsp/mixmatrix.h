@@ -42,13 +42,13 @@ extern "C" {
  * inputCount must be a multiple of 4. Every source must point to N samples that are
  * aligned to 2 floats (SIMD) and must not overlap with output. No pointer may be NULL. */
 void mixMatrixBusProcess(int outputCount, float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
-		int inputCount, const float* sources[],
-		const float pm gains[], const bool outputActive[]);
+	int inputCount, const float* sources[],
+	const float pm gains[], const bool outputActive[]);
 
 void mixMatrixMainProcess(float output[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
-		float input[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
-		const float pm gains[], const bool outputActive[],
-		int outputCount, int inputCount);
+	float input[][OPENAUDIODSP_MIXMATRIX_BLOCK_SAMPLES],
+	const float pm gains[], const bool outputActive[],
+	int outputCount, int inputCount);
 
 #ifdef __cplusplus
 }

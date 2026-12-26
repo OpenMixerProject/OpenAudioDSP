@@ -43,7 +43,7 @@ for arg in "$@"; do
             rm -rf "$OUT_DIR"
             exit 0
             ;;
-        -h|--help)
+        -h | --help)
             echo "Usage: $0 [--smoke-only | --suite-only | --fail-smoke | --clean]"
             exit 0
             ;;
@@ -93,7 +93,7 @@ run_dxe_in_sim() {
             -v2 \
             --timeout 10000 \
             "$dxe_wine_path"
-    ) > "$log_file" 2>&1
+    ) >"$log_file" 2>&1
     local runner_code=$?
     set -e
 
@@ -110,9 +110,9 @@ run_dxe_in_sim() {
         hit_term=1
     fi
 
-    if grep -q "Breakpoint hit on core 0: __fatal_error" "$log_file" || \
-       grep -q "A non-recoverable error or exception has occurred" "$log_file" || \
-       grep -q "RESULT: FAILED" "$log_file"; then
+    if grep -q "Breakpoint hit on core 0: __fatal_error" "$log_file" ||
+        grep -q "A non-recoverable error or exception has occurred" "$log_file" ||
+        grep -q "RESULT: FAILED" "$log_file"; then
         hit_fatal=1
     fi
 

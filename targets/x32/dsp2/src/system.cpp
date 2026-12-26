@@ -33,15 +33,19 @@ void systemPllSetBypass(bool bypass) {
 	if (bypass) {
 		// enable bypass-mode
 		*pPMCTL |= PLLBP;
-	}else{
+	} else {
 		// wait at least 4096 CLKIN cycles
-		for (i=0; i<4096; i++) { asm("nop;"); }
+		for (i = 0; i < 4096; i++) {
+			asm("nop;");
+		}
 		// disable bypass-mode
 		*pPMCTL &= ~PLLBP;
 	}
 
 	// wait 16 CCLK cycles
-	for (i=0; i<16; i++) { asm("nop;"); }
+	for (i = 0; i < 16; i++) {
+		asm("nop;");
+	}
 }
 
 #pragma section("seg_int_code")
@@ -114,7 +118,7 @@ void systemExternalMemoryInit() {
 	// set SDRRC and enable SDRAM read optimization
 	// RDIV from datasheet: RDIV = (f_SDCLK * t_REF/NRA) - (t_RAS + t_RP)
 	// RDIV from datasheet: RDIV = (131.072MHz * 64ms/4096) - (7 + 3ns) = 2039 = 2039 = 0x7F7
-	*pSDRRC = 0x7F7 | (1<<17) | SDROPT; // SDMODIFY is set to 0001 (default) and SDROPT is enabled
+	*pSDRRC = 0x7F7 | (1 << 17) | SDROPT; // SDMODIFY is set to 0001 (default) and SDROPT is enabled
 
 	//  SDCL3     = SDRAM CAS Latency = 3 cycles
 	//  X16DE     = SDRAM external bus width = 16 bits wide
@@ -135,10 +139,12 @@ void systemExternalMemoryInit() {
 
 	// Mapping Bank 1 to SDRAM and disable all other banks
 	*pEPCTL |= B1SD;
-	*pEPCTL &= ~(B0SD|B2SD|B3SD);
+	*pEPCTL &= ~(B0SD | B2SD | B3SD);
 
-    // wait at least 8 PCLK cycles before next activity
-    for (int i = 0; i < 20; i++) { asm("nop;"); }
+	// wait at least 8 PCLK cycles before next activity
+	for (int i = 0; i < 20; i++) {
+		asm("nop;");
+	}
 
 	// configure the AMI Control Register of Bank1 for the K4S281632E
 	// 1:1 mapping for 8 bits per byte
@@ -155,7 +161,7 @@ void systemExternalMemoryInit() {
 	NOP();
 	NOP();
 
-/*
+	/*
 	// clear audio-memory that is used by fxRack
     float* ptr = (float*)SDRAM_AUDIO_START;
     for (int i = 0; i < (SDRAM_AUDIO_SIZE_BYTE / sizeof(float)); i++) {
@@ -188,10 +194,12 @@ void systemPcgInit(void) {
 // One route of the signal routing unit as a single word: 16 bit register-address, 5 bit position,
 // 3 bit width and 8 bit signal. The SRU() macro of ADI does the same with 5 instructions per route.
 // The routes are checked during the compilation: an invalid route leads to an array with negative size.
-#define SRU_FIELD_MASK(out,in)	((unsigned int)~sru_mask(out,in) >> in##_SHIFT)
-#define SRU_WIDTH(out,in)		((SRU_FIELD_MASK(out,in) >= 0x80) ? 8 : (SRU_FIELD_MASK(out,in) >= 0x40) ? 7 : (SRU_FIELD_MASK(out,in) >= 0x20) ? 6 : 5)
-#define SRU_VALID(out,in)		(sizeof(char[sru_check(out,in) ? 1 : -1]) * 0)
-#define SRU_ROUTE(out,in)		(((unsigned int)(in##_REG) << 16) | (in##_SHIFT << 11) | ((SRU_WIDTH(out,in) - 1) << 8) | ((unsigned int)sru_field(out,in) >> in##_SHIFT) | SRU_VALID(out,in))
+#define SRU_FIELD_MASK(out, in) ((unsigned int)~sru_mask(out, in) >> in##_SHIFT)
+#define SRU_WIDTH(out, in) ((SRU_FIELD_MASK(out, in) >= 0x80) ? 8 : (SRU_FIELD_MASK(out, in) >= 0x40) ? 7 \
+		: (SRU_FIELD_MASK(out, in) >= 0x20)                                                           ? 6 \
+																									  : 5)
+#define SRU_VALID(out, in) (sizeof(char[sru_check(out, in) ? 1 : -1]) * 0)
+#define SRU_ROUTE(out, in) (((unsigned int)(in##_REG) << 16) | (in##_SHIFT << 11) | ((SRU_WIDTH(out, in) - 1) << 8) | ((unsigned int)sru_field(out, in) >> in##_SHIFT) | SRU_VALID(out, in))
 
 static const unsigned int sruRoutes[] = {
 	// name-convention: output/input is relative to signals peripheral
@@ -280,26 +288,26 @@ static const unsigned int sruRoutes[] = {
 	// route Bitclock to SPORT
 	SRU_ROUTE(DAI_PB04_O, SPORT4_CLK_I), // I2S BCLK  -> SPORT4 CLK
 	SRU_ROUTE(DAI_PB04_O, SPORT5_CLK_I), // I2S BCLK  -> SPORT5 CLK
-	
+
 	// route data-input to SPORT
 	SRU_ROUTE(DAI_PB11_O, SPORT5_DA_I), // I2S MCUPLAY -> SPORT4 IN0
-	
+
 	// tie the pin buffer inputs LOW as these pins are input-pins and buffer is not used
 	SRU_ROUTE(LOW, DAI_PB11_I), // I2S MCUPLAY
-	
+
 	// tie the pin buffer enable inputs LOW to make DAI pins inputs
 	SRU_ROUTE(LOW, PBEN11_I), // I2S MCUPLAY
-	
+
 	// route SPORT to data-output
 	SRU_ROUTE(SPORT4_DA_O, DAI_PB12_I), // SPORT5 DATA OUT0 -> I2S MCUREC
-	
+
 	// tie the pin buffer enable inputs HIGH to make DAI pin 12 an output
 	SRU_ROUTE(HIGH, PBEN12_I), // I2S MCUREC
 
 	// setup SRU for SPDIF (see Figure 13 on page 12 in EE-266)
 	// ========================================
 	// SPORT 6 is used for AES/EBU Output on DAI13
-	
+
 	// configure the SPDIF Transmitter (Output) to XLR-connector
 	// connecting PrecisionClockGenerator to Clock-Source and SPORT6
 	SRU_ROUTE(DAI_PB04_O, PCG_EXTA_I), // connect 3.072MHz Clock to PCG_CLKA-Input
@@ -318,24 +326,24 @@ static const unsigned int sruRoutes[] = {
 	// setup SPI interface to i.MX25
 	// ========================================
 	// route SPI signals to i.MX25
-	SRU_ROUTE(DPI_PB01_O, SPI_MOSI_I),	// Connect DPI PB1 to MOSI
-	SRU_ROUTE(DPI_PB03_O, SPI_CLK_I), 	// Connect DPI PB3 to SPI CLK
-	SRU_ROUTE(DPI_PB04_O, SPI_DS_I),  	// Connect DPI PB4 to SPI ChipSelect
-	SRU_ROUTE(SPI_MISO_O, DPI_PB02_I),	// Connect MISO to DPI PB2
+	SRU_ROUTE(DPI_PB01_O, SPI_MOSI_I), // Connect DPI PB1 to MOSI
+	SRU_ROUTE(DPI_PB03_O, SPI_CLK_I),  // Connect DPI PB3 to SPI CLK
+	SRU_ROUTE(DPI_PB04_O, SPI_DS_I),   // Connect DPI PB4 to SPI ChipSelect
+	SRU_ROUTE(SPI_MISO_O, DPI_PB02_I), // Connect MISO to DPI PB2
 
-	SRU_ROUTE(SPI_MISO_PBEN_O, DPI_PBEN02_I),	// control PinBuffer for MISO by SPI-Hardware
+	SRU_ROUTE(SPI_MISO_PBEN_O, DPI_PBEN02_I), // control PinBuffer for MISO by SPI-Hardware
 	//SRU_ROUTE(LOW, DPI_PBEN02_I), // disable MISO for Debugging
 
 	// set all other pins to input
-	SRU_ROUTE(LOW, DPI_PBEN01_I), 		// set to input
-	SRU_ROUTE(LOW, DPI_PBEN03_I), 		// set to input
-	SRU_ROUTE(LOW, DPI_PBEN04_I), 		// set to input
+	SRU_ROUTE(LOW, DPI_PBEN01_I),   // set to input
+	SRU_ROUTE(LOW, DPI_PBEN03_I),   // set to input
+	SRU_ROUTE(LOW, DPI_PBEN04_I),   // set to input
 };
 
 #pragma section("seg_int_code")
 void systemSruInit(void) {
 	// Enable pull-up resistors on unused DAI pins
-	* (volatile int *)DAI_PIN_PULLUP = 0xdfff0;
+	*(volatile int*)DAI_PIN_PULLUP = 0xdfff0;
 
 	for (int i = 0; i < (int)(sizeof(sruRoutes) / sizeof(sruRoutes[0])); i++) {
 		unsigned int route = sruRoutes[i];
@@ -381,12 +389,12 @@ static inline void systemSportInit() {
 	// SDEN_A	Enable serial port channel A DMA
 	// SCHEN_A	Enable serial port channel A DMA chaining
 	// SPTRAN	SPORT Channel A as transmitter
-	*pSPCTL0  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL0 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL0 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
-	*pSPCTL2  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL2 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL2 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
 	// configure I2S transmitter : std philips i2s
-	*pSPCTL4  = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL4 = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A | SPTRAN;
 
 	// configure TDM8 receiver
 	// SPEN_A 	Channel A enabled
@@ -395,12 +403,12 @@ static inline void systemSportInit() {
 	// FSR 		Frame sync required
 	// SDEN_A 	Enable serial port channel A DMA
 	// SCHEN_A	Enable serial port channel A DMA chaining
-	*pSPCTL1  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL1 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL1 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
-	*pSPCTL3  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL3 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL3 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
 	// configure I2S receiver (std philips i2s)
-	*pSPCTL5  = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A;
+	*pSPCTL5 = SLEN32 | OPMODE | L_FIRST | SDEN_A | SCHEN_A;
 
 	// configure DMA memory
 	// chained DMA is used to autoinitialize next DMA in line
@@ -421,7 +429,6 @@ static inline void systemSportInit() {
 	*pCPSP3B = (((unsigned int)&audioRx_tcb[4][0][0] + 3) & OFFSET_MASK); // unused channel
 	*pCPSP5A = (((unsigned int)&audioRx_tcb[3][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP5B = (((unsigned int)&audioRx_tcb[4][0][0] + 3) & OFFSET_MASK) | PCI; // unused channel and enable interrupt after every processed TCB (set PCI-bit)
-
 
 
 	// set multichannel mode to 8 channels with 1 clock delay of framesync
@@ -449,10 +456,10 @@ static inline void systemSportInit() {
 	*pMR5CCS0 = 0;
 
 	// enable multichannel operation (SPORT mode and DMA in standby and ready)
-	*pSPMCTL0 |= MCEA | MCEB;	// Sender A/B for FX OUT0/1
-	*pSPMCTL2 |= MCEA;			// Sender A for FX PLAY OUT
-	*pSPMCTL1 |= MCEA | MCEB;	// Receiver A/B for FX IN0/1
-	*pSPMCTL3 |= MCEA;			// Receiver A for FX REC IN
+	*pSPMCTL0 |= MCEA | MCEB; // Sender A/B for FX OUT0/1
+	*pSPMCTL2 |= MCEA;   // Sender A for FX PLAY OUT
+	*pSPMCTL1 |= MCEA | MCEB; // Receiver A/B for FX IN0/1
+	*pSPMCTL3 |= MCEA;   // Receiver A for FX REC IN
 
 	// enable SPORT
 	*pSPCTL0 |= SPEN_A | SPEN_B;
@@ -461,8 +468,6 @@ static inline void systemSportInit() {
 	*pSPCTL1 |= SPEN_A | SPEN_B;
 	*pSPCTL3 |= SPEN_A;
 	*pSPCTL5 |= SPEN_A; // I2S transmitter to i.MX253
-
-
 
 
 	// setup SPORT for SPDIF
@@ -504,7 +509,7 @@ void systemSpdifTxInit(void) {
 #pragma section("seg_int_code")
 void systemCrash(void) {
 	//sysreg_bit_clr(sysreg_FLAGS, FLG7);
-    //while(1) {
-    //	NOP();
-    //}
+	//while(1) {
+	//	NOP();
+	//}
 }

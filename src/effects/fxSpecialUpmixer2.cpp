@@ -28,17 +28,17 @@ float* __restrict _bufOut[6];
 // ---------------------------------------------------------------------------
 // interne Konstanten
 // ---------------------------------------------------------------------------
-#define UPMIX_PI                3.14159265358979f
-#define UPMIX_HALF_PI           1.57079632679490f
-#define UPMIX_EPS               1.0e-12f
+#define UPMIX_PI 3.14159265358979f
+#define UPMIX_HALF_PI 1.57079632679490f
+#define UPMIX_EPS 1.0e-12f
 
-#define NB                      UPMIX_NUM_BANDS
-#define NCOEF                   10      // 5 Busse (L, R, C, SL, SR) x 2 Eingaenge (L, R)
+#define NB UPMIX_NUM_BANDS
+#define NCOEF 10      // 5 Busse (L, R, C, SL, SR) x 2 Eingaenge (L, R)
 
-#define REAR_DELAY_LEN          ((int)(UPMIX_REAR_DELAY_MS * UPMIX_FS / 1000.0f) + 1)
+#define REAR_DELAY_LEN ((int)(UPMIX_REAR_DELAY_MS * UPMIX_FS / 1000.0f) + 1)
 
 // Dekorrelations-Allpaesse (Laengen in Samples, L/R bewusst verschieden)
-#define AP_NUM                  3
+#define AP_NUM 3
 #define AP_L0 223
 #define AP_L1 367
 #define AP_L2 491
@@ -47,7 +47,7 @@ float* __restrict _bufOut[6];
 #define AP_R2 523
 
 // FDN-Laengen (teilerfremd, ~12..23 ms)
-#define FDN_N                   4
+#define FDN_N 4
 #define FDN_L0 601
 #define FDN_L1 773
 #define FDN_L2 937
@@ -56,8 +56,12 @@ float* __restrict _bufOut[6];
 // ---------------------------------------------------------------------------
 // Biquad (Transposed Direct Form II)
 // ---------------------------------------------------------------------------
-typedef struct { float b0, b1, b2, a1, a2; } BiquadCoef;
-typedef struct { float z1, z2; } BiquadState;
+typedef struct {
+	float b0, b1, b2, a1, a2;
+} BiquadCoef;
+typedef struct {
+	float z1, z2;
+} BiquadState;
 
 static inline float biquadRun(const BiquadCoef& c, BiquadState& s, float x) {
 	float y = c.b0 * x + s.z1;
@@ -73,9 +77,13 @@ static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
 	float a0 = 1.0f + alpha;
 	float b0, b1, b2;
 	if (highpass) {
-		b0 = (1.0f + cs) * 0.5f; b1 = -(1.0f + cs); b2 = b0;
+		b0 = (1.0f + cs) * 0.5f;
+		b1 = -(1.0f + cs);
+		b2 = b0;
 	} else {
-		b0 = (1.0f - cs) * 0.5f; b1 = 1.0f - cs;    b2 = b0;
+		b0 = (1.0f - cs) * 0.5f;
+		b1 = 1.0f - cs;
+		b2 = b0;
 	}
 	c->b0 = b0 / a0;
 	c->b1 = b1 / a0;
@@ -84,13 +92,16 @@ static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
 	c->a2 = (1.0f - alpha) / a0;
 }
 
-static void biquadReset(BiquadState* s) { s->z1 = 0.0f; s->z2 = 0.0f; }
+static void biquadReset(BiquadState* s) {
+	s->z1 = 0.0f;
+	s->z2 = 0.0f;
+}
 
 // ---------------------------------------------------------------------------
 // Zustaende
 // ---------------------------------------------------------------------------
 // Bandaufteilung
-BiquadCoef  xoverCoef[NB - 1];
+BiquadCoef xoverCoef[NB - 1];
 BiquadState xoverStL[NB - 1];
 BiquadState xoverStR[NB - 1];
 
@@ -107,31 +118,31 @@ float coefStep[NB][NCOEF];
 // Rear-Kette
 float rearDelayL[REAR_DELAY_LEN];
 float rearDelayR[REAR_DELAY_LEN];
-int   rearDelayIdx;
-BiquadCoef  rearHpCoef, rearLpCoef;
+int rearDelayIdx;
+BiquadCoef rearHpCoef, rearLpCoef;
 BiquadState rearHpStL, rearHpStR, rearLpStL, rearLpStR;
 
 float apBufL0[AP_L0], apBufL1[AP_L1], apBufL2[AP_L2];
 float apBufR0[AP_R0], apBufR1[AP_R1], apBufR2[AP_R2];
-float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
-float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
-const int apLenL[AP_NUM] = { AP_L0, AP_L1, AP_L2 };
-const int apLenR[AP_NUM] = { AP_R0, AP_R1, AP_R2 };
+float* const apBufL[AP_NUM] = {apBufL0, apBufL1, apBufL2};
+float* const apBufR[AP_NUM] = {apBufR0, apBufR1, apBufR2};
+const int apLenL[AP_NUM] = {AP_L0, AP_L1, AP_L2};
+const int apLenR[AP_NUM] = {AP_R0, AP_R1, AP_R2};
 int apIdxL[AP_NUM], apIdxR[AP_NUM];
 
 // Raummodell (FDN)
 #if UPMIX_REVERB_ENABLE
 float fdnBuf0[FDN_L0], fdnBuf1[FDN_L1], fdnBuf2[FDN_L2], fdnBuf3[FDN_L3];
-float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
-const int fdnLen[FDN_N] = { FDN_L0, FDN_L1, FDN_L2, FDN_L3 };
-int   fdnIdx[FDN_N];
+float* const fdnBuf[FDN_N] = {fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3};
+const int fdnLen[FDN_N] = {FDN_L0, FDN_L1, FDN_L2, FDN_L3};
+int fdnIdx[FDN_N];
 float fdnGain[FDN_N];
 float fdnLp[FDN_N];
 float fdnDamp;
 #endif
 
 // LFE (Linkwitz-Riley 4. Ordnung = 2x Butterworth 2. Ordnung)
-static BiquadCoef  lfeCoef;
+static BiquadCoef lfeCoef;
 static BiquadState lfeSt1, lfeSt2;
 
 // ---------------------------------------------------------------------------
@@ -187,7 +198,7 @@ static void computeTargets(int b, float* t) {
 	if (l2 < 0.0f) l2 = 0.0f;
 	float PS = l1 - l2;
 	float Pn = l2;
-	float k  = PS / (l1 + UPMIX_EPS);
+	float k = PS / (l1 + UPMIX_EPS);
 
 	float th = 0.5f * atan2f(2.0f * C, P - Q);   // (-pi/2 .. pi/2]
 	float cs = cosf(th);                          // >= 0
@@ -210,10 +221,14 @@ static void computeTargets(int b, float* t) {
 	float g3L, g3C, g3R;
 	if (p <= 0.5f) {
 		float a = p * 2.0f * UPMIX_HALF_PI;
-		g3L = cosf(a); g3C = sinf(a); g3R = 0.0f;
+		g3L = cosf(a);
+		g3C = sinf(a);
+		g3R = 0.0f;
 	} else {
 		float a = (p - 0.5f) * 2.0f * UPMIX_HALF_PI;
-		g3L = 0.0f; g3C = cosf(a); g3R = sinf(a);
+		g3L = 0.0f;
+		g3C = cosf(a);
+		g3R = sinf(a);
 	}
 	// gegenphasige Anteile (sn < 0) nicht in den Center legen: dort wuerde
 	// die Mono-Summe ausloeschen. Center-Anteil daher mit sin^2(2th) ausblenden.
@@ -224,7 +239,9 @@ static void computeTargets(int b, float* t) {
 	float gC = m * g3C;
 	float gR = (1.0f - m) * g2R + m * g3R;
 	float norm = 1.0f / sqrtf(gL * gL + gC * gC + gR * gR + UPMIX_EPS);
-	gL *= norm; gC *= norm; gR *= norm;
+	gL *= norm;
+	gC *= norm;
+	gR *= norm;
 	if (sn < 0.0f) gR = -gR;                  // Polaritaet im Front-Bus erhalten
 
 	// gegenphasiger Anteil -> hinten (maximal bei th = -45 Grad)
@@ -247,8 +264,10 @@ static void computeTargets(int b, float* t) {
 	if (eR < 0.0f) eR = 0.0f;
 	float gnL = clampf(sqrtf(Pn / (eL + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
 	float gnR = clampf(sqrtf(Pn / (eR + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
-	aLL *= gnL; aLR *= gnL;
-	aRL *= gnR; aRR *= gnR;
+	aLL *= gnL;
+	aLR *= gnL;
+	aRL *= gnR;
+	aRR *= gnR;
 
 	const float fa = UPMIX_FRONT_AMBIENCE;
 	const float ra = UPMIX_REAR_AMBIENCE;
@@ -307,12 +326,17 @@ void fxUpmixerInit(float* bufIn[], float* bufOut[]) {
 	}
 
 	// Rear-Kette
-	for (int i = 0; i < REAR_DELAY_LEN; i++) { rearDelayL[i] = 0.0f; rearDelayR[i] = 0.0f; }
+	for (int i = 0; i < REAR_DELAY_LEN; i++) {
+		rearDelayL[i] = 0.0f;
+		rearDelayR[i] = 0.0f;
+	}
 	rearDelayIdx = 0;
 	biquadDesign(&rearHpCoef, 1, UPMIX_REAR_HP_HZ, 0.7071f);
 	biquadDesign(&rearLpCoef, 0, UPMIX_REAR_LP_HZ, 0.7071f);
-	biquadReset(&rearHpStL); biquadReset(&rearHpStR);
-	biquadReset(&rearLpStL); biquadReset(&rearLpStR);
+	biquadReset(&rearHpStL);
+	biquadReset(&rearHpStR);
+	biquadReset(&rearLpStL);
+	biquadReset(&rearLpStR);
 	for (int a = 0; a < AP_NUM; a++) {
 		for (int i = 0; i < apLenL[a]; i++) apBufL[a][i] = 0.0f;
 		for (int i = 0; i < apLenR[a]; i++) apBufR[a][i] = 0.0f;
@@ -344,8 +368,8 @@ void fxUpmixerProcess() {
 	const float invBs = 1.0f / (float)UPMIX_BLOCKSIZE;
 
 	// read input-samples from _bufIn[ch][sample]
-	float* __restrict inL  = _bufIn[0];
-	float* __restrict inR  = _bufIn[1];
+	float* __restrict inL = _bufIn[0];
+	float* __restrict inR = _bufIn[1];
 	float* __restrict outL = _bufOut[0];
 	float* __restrict outR = _bufOut[1];
 	float* __restrict outC = _bufOut[2];
@@ -390,9 +414,9 @@ void fxUpmixerProcess() {
 			// Rendering
 			float* c = coefCur[b];
 			const float* d = coefStep[b];
-			yL  += c[0] * bL + c[1] * bR;
-			yR  += c[2] * bL + c[3] * bR;
-			yC  += c[4] * bL + c[5] * bR;
+			yL += c[0] * bL + c[1] * bR;
+			yR += c[2] * bL + c[3] * bR;
+			yC += c[4] * bL + c[5] * bR;
 			ySL += c[6] * bL + c[7] * bR;
 			ySR += c[8] * bL + c[9] * bR;
 			for (int k = 0; k < NCOEF; k++) c[k] += d[k];
@@ -456,11 +480,11 @@ void fxUpmixerProcess() {
 		float lfe = biquadRun(lfeCoef, lfeSt2, biquadRun(lfeCoef, lfeSt1, 0.5f * (xL + xR)));
 
 		// write output-samples to _bufOut[channel][sample]
-		outL[i]   = UPMIX_GAIN_FRONT  * (yL + UPMIX_REVERB_FRONT * revFL);
-		outR[i]   = UPMIX_GAIN_FRONT  * (yR + UPMIX_REVERB_FRONT * revFR);
-		outC[i]   = UPMIX_GAIN_CENTER * yC;
-		outSL[i]  = UPMIX_GAIN_REAR   * (sL + UPMIX_REVERB_REAR * revSL);
-		outSR[i]  = UPMIX_GAIN_REAR   * (sR + UPMIX_REVERB_REAR * revSR);
+		outL[i] = UPMIX_GAIN_FRONT * (yL + UPMIX_REVERB_FRONT * revFL);
+		outR[i] = UPMIX_GAIN_FRONT * (yR + UPMIX_REVERB_FRONT * revFR);
+		outC[i] = UPMIX_GAIN_CENTER * yC;
+		outSL[i] = UPMIX_GAIN_REAR * (sL + UPMIX_REVERB_REAR * revSL);
+		outSR[i] = UPMIX_GAIN_REAR * (sR + UPMIX_REVERB_REAR * revSR);
 		outLFE[i] = UPMIX_LFE_GAIN * lfe;
 	}
 
