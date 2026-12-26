@@ -57,7 +57,7 @@
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
-#define RC_FADE_STEP	((float)SAMPLES_IN_BUFFER / (0.05f * SAMPLERATE_MAX)) // 50ms for a complete fade
+#define RC_FADE_STEP ((float)SAMPLES_IN_BUFFER / (0.05f * SAMPLERATE_MAX)) // 50ms for a complete fade
 
 #pragma optimize_for_space // program-memory is very limited: prefer small code over speed
 
@@ -137,7 +137,7 @@ fxRoomCal::fxRoomCal(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 }
 
 fxRoomCal::~fxRoomCal() {
-    // destructor
+	// destructor
 #ifdef RC_PC_TEST
 	delete[] _hostMem;
 #endif
@@ -160,11 +160,11 @@ void fxRoomCal::setParameters(int numPeq, bool calibrate, bool reset, int numMic
 	// react only on changes as all parameters are transmitted together
 	if (calibrate && !_calibrate) {
 		startCalibration();
-	}else if (!calibrate && _calibrate) {
+	} else if (!calibrate && _calibrate) {
 		memset(_states, 0, sizeof(_states));
 		if ((_phase == RC_DONE) || (_phase == RC_CHECK)) {
 			setPhase(RC_RUN);
-		}else if ((_phase <= RC_MEASURE) || (_phase == RC_ERROR)) {
+		} else if ((_phase <= RC_MEASURE) || (_phase == RC_ERROR)) {
 			// measurement aborted or failed
 			resetPeqs();
 			setPhase(RC_RUN);
@@ -497,7 +497,7 @@ bool fxRoomCal::evalStep() {
 			float w = _weight[_i];
 			if ((r < h) && (w >= RC_WEIGHT_BOOST)) w = 1.0f; // too loud: a boost must not create new peaks
 			_cost += w * (r - h) * (r - h);
-		}else{
+		} else {
 			_resid[_i] = (_eval == EVAL_APPLY) ? (r - h) : (r + h);
 		}
 	}
@@ -523,9 +523,9 @@ void fxRoomCal::nextTrial() {
 	float d = (_try & 1) ? _step : -_step;
 	if (_try >= 5) {
 		p.lq += 0.5f * d;
-	}else if (_try >= 3) {
+	} else if (_try >= 3) {
 		p.gain += 1.5f * d;
-	}else if (_try >= 1) {
+	} else if (_try >= 1) {
 		p.lf += 0.15f * d;
 	}
 	prepareTrial(&p);
@@ -553,7 +553,7 @@ bool fxRoomCal::refineStep() {
 		_try++;
 		if (_try <= 6) {
 			nextTrial();
-		}else{
+		} else {
 			prepareTrial(&_peq[_cur]);
 			_eval = EVAL_APPLY;
 		}
@@ -565,7 +565,7 @@ bool fxRoomCal::refineStep() {
 	if (_single && (_sweep == 0)) {
 		_cur = 0; // only the new PEQ has been applied up to now -> start the sweep
 		_sweep = 1;
-	}else if (_cur >= _used) {
+	} else if (_cur >= _used) {
 		// all PEQs are optimized
 		if (_single) return true;
 		_cur = 0;
@@ -716,7 +716,7 @@ void fxRoomCal::background() {
 					d = line(_i) - _db[_i];
 					if (d > RC_CANCELLATION_DB) {
 						d = 0.0f; // deep cancellation: do not try to fill it
-					}else if (d > 0.0f) {
+					} else if (d > 0.0f) {
 						w = RC_WEIGHT_BOOST;
 						// do not fill narrow cancellations: use average of neighbours if it is smaller
 						float sum = 0.0f;
@@ -730,7 +730,7 @@ void fxRoomCal::background() {
 						if (gridFrequency(_i) < RC_BOOST_F_MIN) sum = 0.0f;
 						if (sum < d) d = sum;
 						d = rcClamp(d, 0.0f, RC_GAIN_MAX_DB);
-					}else{
+					} else {
 						w = 1.0f;
 						if (d < RC_GAIN_MIN_DB) d = RC_GAIN_MIN_DB;
 					}
@@ -746,7 +746,7 @@ void fxRoomCal::background() {
 				// all necessary PEQs are placed -> final optimization of all PEQs
 				if (_used > 0) {
 					startRefine(false, 0, EVAL_REMOVE);
-				}else{
+				} else {
 					_coeffPos = 0;
 					setPhase(RC_COEFFS);
 				}
@@ -757,7 +757,7 @@ void fxRoomCal::background() {
 			if (refineStep()) {
 				if (_single) {
 					setPhase(RC_FIND);
-				}else{
+				} else {
 					_coeffPos = 0;
 					setPhase(RC_COEFFS);
 				}
@@ -823,7 +823,7 @@ void fxRoomCal::process() {
 				_bufOut[1][s] *= _eqGain;
 			}
 		}
-	}else{
+	} else {
 		memset(_bufOut[0], 0, SAMPLES_IN_BUFFER * sizeof(float));
 		memset(_bufOut[1], 0, SAMPLES_IN_BUFFER * sizeof(float));
 	}
@@ -845,7 +845,7 @@ void fxRoomCal::process() {
 	// Step 4: calculations in the background
 	if (_coeffPos < RC_MAX_PEQ) {
 		updateCoeffs();
-	}else if (_phase != RC_RUN) {
+	} else if (_phase != RC_RUN) {
 		background();
 	}
 }

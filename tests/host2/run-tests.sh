@@ -16,7 +16,7 @@ MODE="${1:-all}"
 run_normal() {
     echo ""
     echo "[1/2] Building and running with strict warnings (Normal)..."
-    make clean > /dev/null
+    make clean >/dev/null
     make -j"$(nproc)"
     make check
 }
@@ -24,7 +24,7 @@ run_normal() {
 run_sanitizers() {
     echo ""
     echo "[2/2] Building and running with AddressSanitizer & UndefinedBehaviorSanitizer..."
-    make clean > /dev/null
+    make clean >/dev/null
     make SAN=1 -j"$(nproc)"
     make SAN=1 check
 }
@@ -36,7 +36,7 @@ case "${MODE}" in
     --sanitizers)
         run_sanitizers
         ;;
-    all|*)
+    all | *)
         run_normal
         run_sanitizers
         ;;

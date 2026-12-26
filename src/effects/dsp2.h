@@ -9,11 +9,11 @@
 #include "defines.h"
 
 // general includes
-#include <stdio.h>     				// Get declaration of puts and definition of NULL
-#include <stdint.h>    				// Get definition of uint32_t
+#include <stdio.h>         // Get declaration of puts and definition of NULL
+#include <stdint.h>        // Get definition of uint32_t
 #include <stdlib.h>
-#include <assert.h>    				// Get the definition of support for standard C asserts
-#include <builtins.h>  				// Get definitions of compiler built-in functions
+#include <assert.h>        // Get the definition of support for standard C asserts
+#include <builtins.h>      // Get definitions of compiler built-in functions
 #include <math.h>
 #include <string.h>
 #include <matrix.h>
@@ -45,7 +45,7 @@ extern sDsp dsp;
 extern float pm peqCoeffs[5 * 4]; // storage for IIR-coefficients in PM for biquad_trans
 
 enum eBufferIndex {
-    TAP_INPUT,
+	TAP_INPUT,
 	TAP_OUTPUT
 };
 

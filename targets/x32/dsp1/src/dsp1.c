@@ -52,8 +52,7 @@
 volatile uint32_t cyclemap[CYCLEMAP_SIZE];
 
 
-void openx32Init(void)
-{
+void openx32Init(void) {
 	// initialize the default samplerate with 48kHz
 	// other samplerates up to 192kHz are possible with AD and DA converters
 	dsp_settings.samplerate = 48000;
@@ -61,8 +60,7 @@ void openx32Init(void)
 	// the states of the audio processing (gates, compressors, EQs, routing) are initialized in audioInit()
 }
 
-int main()
-{
+int main() {
 	// initialize all components
 	adi_initComponents();
 	systemPllInit();
@@ -115,19 +113,16 @@ int main()
 	uint32_t LedCounter = 0;
 
 	// the main-loop
-	while(1)
-	{
+	while (1) {
 		cycle_t cycletemp;
 
 		LedCounter++;
-		if (LedCounter > 100000)
-		{
+		if (LedCounter > 100000) {
 			sysreg_bit_tgl(sysreg_FLAGS, FLG7);
 			LedCounter = 0;
 		}
 
-		if (audioReady)
-		{
+		if (audioReady) {
 			START_CYCLE_COUNT(cycletemp);
 
 			audioReady = false;
@@ -138,8 +133,7 @@ int main()
 		}
 
 		// check for new SPI-data to process (the SPI-DMA writes it into a ring buffer)
-		if (spiRxDataAvailable())
-		{
+		if (spiRxDataAvailable()) {
 			START_CYCLE_COUNT(cycletemp);
 
 			spiTimeoutCounter = 0; // reset SPI counter
@@ -149,15 +143,13 @@ int main()
 		}
 
 		// Glitch detection counter
-		if (audioGlitchDetected)
-		{
+		if (audioGlitchDetected) {
 			audioGlitchDetected = false;
 			cyclemap[26]++;
 		}
 
 		// check if we have received some data over SPI within the last 250ms
-		if (spiTimeoutCounter >= SPI_TIMEOUT_BLOCKS)
-		{
+		if (spiTimeoutCounter >= SPI_TIMEOUT_BLOCKS) {
 			spiTimeoutCounter = 0;
 
 			// we ran into a SPI-timeout -> reset SPI system
@@ -166,8 +158,7 @@ int main()
 		}
 
 		// received words were lost (receive overflow): the receiver has been restarted
-		if (spiRxCheckOverflow())
-		{
+		if (spiRxCheckOverflow()) {
 			cyclemap[27]++;
 		}
 

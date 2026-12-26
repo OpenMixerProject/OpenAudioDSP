@@ -49,8 +49,8 @@
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 #pragma optimize_for_space // program-memory is very limited: prefer small code over speed
 
-#define FX_TS_LN_MAX_GAIN			(FX_TRANSIENTSHAPER_MAX_GAIN_DB * 0.11512925465f)	// dB -> ln(gain): ln(10)/20
-#define FX_TS_CLEAR_PER_BLOCK		256		// samples per channel cleared per call of process() during startup
+#define FX_TS_LN_MAX_GAIN (FX_TRANSIENTSHAPER_MAX_GAIN_DB * 0.11512925465f) // dB -> ln(gain): ln(10)/20
+#define FX_TS_CLEAR_PER_BLOCK 256  // samples per channel cleared per call of process() during startup
 
 fxTransientshaper::fxTransientshaper(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -96,23 +96,38 @@ fxTransientshaper::fxTransientshaper(int fxSlot, float* bufIn[], float* bufOut[]
 	// the following calculations are expensive for the DSP, but they are done only once here.
 	// Later on, the i.MX25 sends precalculated values via rxData()
 	//            tFast  tMed   tSlow   attack sustain delayMs
-	setParameters(1.0f,  15.0f, 150.0f, 3.0f,  1.0f,   1.0f);	// high attack
+	setParameters(1.0f, 15.0f, 150.0f, 3.0f, 1.0f, 1.0f); // high attack
 	//setParameters(0.5f, 15.0f, 150.0f, 1.0f,  3.0f,   1.0f);	// high sustain
 	setOptions(true, 0.0f);
 }
 
 fxTransientshaper::~fxTransientshaper() {
-    // destructor
+	// destructor
 }
 
 // common part of setParameters() and rxData(): all values are checked here,
 // so that wrong data can never lead to memory-access outside of the delay-line
 void fxTransientshaper::storeParameters(float kFast, float kMed, float kSlow, float attack, float sustain, int delaySamples) {
-	if (kFast <= 0.0f) kFast = 1.0f; else if (kFast > 1.0f) kFast = 1.0f;
-	if (kMed <= 0.0f) kMed = 1.0f; else if (kMed > 1.0f) kMed = 1.0f;
-	if (kSlow <= 0.0f) kSlow = 1.0f; else if (kSlow > 1.0f) kSlow = 1.0f;
-	if (attack < 0.0f) attack = 0.0f; else if (attack > 5.0f) attack = 5.0f;
-	if (sustain < 0.0f) sustain = 0.0f; else if (sustain > 5.0f) sustain = 5.0f;
+	if (kFast <= 0.0f)
+		kFast = 1.0f;
+	else if (kFast > 1.0f)
+		kFast = 1.0f;
+	if (kMed <= 0.0f)
+		kMed = 1.0f;
+	else if (kMed > 1.0f)
+		kMed = 1.0f;
+	if (kSlow <= 0.0f)
+		kSlow = 1.0f;
+	else if (kSlow > 1.0f)
+		kSlow = 1.0f;
+	if (attack < 0.0f)
+		attack = 0.0f;
+	else if (attack > 5.0f)
+		attack = 5.0f;
+	if (sustain < 0.0f)
+		sustain = 0.0f;
+	else if (sustain > 5.0f)
+		sustain = 5.0f;
 	if (delaySamples < 0) delaySamples = 0;
 	if (delaySamples > (FX_TRANSIENTSHAPER_BUFFER_SIZE - SAMPLES_IN_BUFFER)) delaySamples = FX_TRANSIENTSHAPER_BUFFER_SIZE - SAMPLES_IN_BUFFER;
 
@@ -179,8 +194,8 @@ float fxTransientshaper::calcGain(sTransientDetector* det, float peak) {
 
 	// peak-followers with separate attack- and release-coefficients
 	det->fast += ((peak > det->fast) ? _kFast : _kMed) * (peak - det->fast);
-	det->med  += _kMed * (peak - det->med);
-	det->sus  += ((peak > det->sus) ? _kFast : _kSlow) * (peak - det->sus);
+	det->med += _kMed * (peak - det->med);
+	det->sus += ((peak > det->sus) ? _kFast : _kSlow) * (peak - det->sus);
 
 	// gain-computer in the log-domain:
 	//   gain = (fast/med)^(attack-1) * (sus/fast)^(sustain-1)
@@ -243,7 +258,7 @@ void fxTransientshaper::process() {
 		// one detector for both channels (louder channel wins): keeps the stereo-image stable
 		gainEnd[0] = calcGain(&_det[0], (peak[0] > peak[1]) ? peak[0] : peak[1]);
 		gainEnd[1] = gainEnd[0];
-	}else{
+	} else {
 		// dual mono
 		gainEnd[0] = calcGain(&_det[0], peak[0]);
 		gainEnd[1] = calcGain(&_det[1], peak[1]);

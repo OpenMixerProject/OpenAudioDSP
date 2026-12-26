@@ -30,20 +30,20 @@ float linearToDb(float linear) {
 }
 
 float dbToLinear(float dB) {
-    return powf(10.0f, dB * 0.05f);
+	return powf(10.0f, dB * 0.05f);
 }
 
 float calcRMS(const float* __restrict src) {
-    float sumOfSquares = 0.0f;
+	float sumOfSquares = 0.0f;
 
-    #pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
-    #pragma vector_for
-    for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-        float sample = src[s];
-        sumOfSquares += sample * sample;
-    }
+	#pragma loop_count(SAMPLES_IN_BUFFER, SAMPLES_IN_BUFFER, 2)
+	#pragma vector_for
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+		float sample = src[s];
+		sumOfSquares += sample * sample;
+	}
 
-    float meanSquare = sumOfSquares * (1.0f / SAMPLES_IN_BUFFER);
+	float meanSquare = sumOfSquares * (1.0f / SAMPLES_IN_BUFFER);
 
-    return sqrtf(meanSquare);
+	return sqrtf(meanSquare);
 }

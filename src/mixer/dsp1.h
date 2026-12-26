@@ -10,11 +10,11 @@
 #include "openaudiodsp/dynamics.h"
 
 // general includes
-#include <stdio.h>     				// Get declaration of puts and definition of NULL
-#include <stdint.h>    				// Get definition of uint32_t
+#include <stdio.h>         // Get declaration of puts and definition of NULL
+#include <stdint.h>        // Get definition of uint32_t
 #include <stdbool.h>
-#include <assert.h>    				// Get the definition of support for standard C asserts
-#include <builtins.h>  				// Get definitions of compiler built-in functions
+#include <assert.h>        // Get the definition of support for standard C asserts
+#include <builtins.h>      // Get definitions of compiler built-in functions
 #include <math.h>
 #include <string.h>
 #include <matrix.h>
@@ -36,8 +36,8 @@ extern volatile uint32_t cyclemap[CYCLEMAP_SIZE];
 
 // state of a delay line in the external SDRAM (input- or output-delay of one channel)
 typedef struct {
-	int delaySamples;	// requested delay in samples (0 = no delay, the SDRAM is not used at all)
-	int validSamples;	// samples written since the delay was switched on (warm-up of the delay line)
+	int delaySamples; // requested delay in samples (0 = no delay, the SDRAM is not used at all)
+	int validSamples; // samples written since the delay was switched on (warm-up of the delay line)
 } sDelayLine;
 
 typedef struct
@@ -79,10 +79,10 @@ typedef struct
 	bool mixbusActive[MAX_MIXBUS]; // true if at least one channel sends to this mix bus
 
 	#if DEBUG_DISABLE_MATRIX == 0
-		float matrixVolume[MAX_MATRIX]; // in p.u. (smoothed)
-		float matrixVolumeSet[MAX_MATRIX]; // in p.u. (target)
-		bool matrixActive[MAX_MATRIX]; // true if at least one bus sends to this matrix
-		bool matrixSolo[MAX_MATRIX];
+	float matrixVolume[MAX_MATRIX]; // in p.u. (smoothed)
+	float matrixVolumeSet[MAX_MATRIX]; // in p.u. (target)
+	bool matrixActive[MAX_MATRIX]; // true if at least one bus sends to this matrix
+	bool matrixSolo[MAX_MATRIX];
 	#endif
 
 	float mainVolumeSet[MAX_MAIN]; // left, right, sub
@@ -129,7 +129,7 @@ extern float pm matrixSendVolume[MAX_MATRIX][MATRIX_SEND_SOURCES]; // gain from 
 extern float pm mainSendVolume[MAX_MAIN][MAIN_SEND_SOURCES]; // gain from channel/mixbus to main left, right, sub (post-fader)
 
 enum eBufferIndex {
-    TAP_INPUT,
+	TAP_INPUT,
 	TAP_PRE_EQ,
 	TAP_POST_EQ,
 	TAP_PRE_FADER,

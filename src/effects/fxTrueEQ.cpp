@@ -106,7 +106,7 @@ fxTrueEQ::fxTrueEQ(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 }
 
 fxTrueEQ::~fxTrueEQ() {
-    // destructor
+	// destructor
 }
 
 void fxTrueEQ::setParameters(int mode, int channel, float masterDb, const float fadersDb[]) {
@@ -136,7 +136,7 @@ void fxTrueEQ::setParameters(int mode, int channel, float masterDb, const float 
 		// calculate only once, result is used for both channels
 		_ch[0].dirty = true;
 		_ch[1].dirty = false;
-	}else{
+	} else {
 		_ch[channel].dirty = true;
 	}
 }
@@ -216,7 +216,7 @@ void fxTrueEQ::solverStep() {
 	if (fabsf(gainDb) < 0.01f) {
 		// limit for G -> 1 (prevents 0/0), filter is flat
 		D2 = _uNeighbour[i] * (FX_TRUEEQ_INTERACTION / (1.0f - FX_TRUEEQ_INTERACTION));
-	}else{
+	} else {
 		G = helperFcn_db2lin(gainDb);
 		float GB = helperFcn_db2lin(gainDb * FX_TRUEEQ_INTERACTION);
 		float GB2 = GB * GB;
@@ -315,9 +315,9 @@ void fxTrueEQ::process() {
 	// Step 1: calculate new filter-settings in the background
 	if (_solverActive) {
 		solverStep();
-	}else if (_ch[0].dirty) {
+	} else if (_ch[0].dirty) {
 		solverStart(0);
-	}else if (_ch[1].dirty) {
+	} else if (_ch[1].dirty) {
 		solverStart(1);
 	}
 
@@ -327,4 +327,3 @@ void fxTrueEQ::process() {
 }
 
 #endif
-

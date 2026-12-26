@@ -48,9 +48,12 @@ EOF
 for arg in "$@"; do
     case "$arg" in
         --output-dir=*) OUTPUT_DIR="${arg#*=}" ;;
-        --help|-h)      usage ;;
-        dsp1|dsp2|all)  TARGETS+=("$arg") ;;
-        *)              echo "Error: unknown argument: $arg" >&2; usage ;;
+        --help | -h) usage ;;
+        dsp1 | dsp2 | all) TARGETS+=("$arg") ;;
+        *)
+            echo "Error: unknown argument: $arg" >&2
+            usage
+            ;;
     esac
 done
 
@@ -192,7 +195,7 @@ build_target() {
         -data "$WS_DIR" \
         -project "$project_dir" \
         -cleanBuild Release \
-        > "$log_file" 2>&1 || true
+        >"$log_file" 2>&1 || true
 
     # may return nonzero even on success (stderr noise from fixme messages).
     # Check the build log for the authoritative pass/fail result.
@@ -217,10 +220,10 @@ build_target() {
     fi
 
     # Copy artifacts to output directory
-    cp "$release_dir/$target.dxe"     "$OUTPUT_DIR/"
-    cp "$release_dir/$target.ldr"     "$OUTPUT_DIR/"
+    cp "$release_dir/$target.dxe" "$OUTPUT_DIR/"
+    cp "$release_dir/$target.ldr" "$OUTPUT_DIR/"
     cp "$release_dir/$target.map.xml" "$OUTPUT_DIR/"
-    cp "$release_dir/linker_log.xml"  "$OUTPUT_DIR/${target}_linker_log.xml"
+    cp "$release_dir/linker_log.xml" "$OUTPUT_DIR/${target}_linker_log.xml"
     # Build log is already in output dir
 
     echo "✓ $target build succeeded"
@@ -254,7 +257,7 @@ echo "════════════════════════�
         fi
     done
     if [[ ${#CHECKSUM_FILES[@]} -gt 0 ]]; then
-        sha256sum "${CHECKSUM_FILES[@]}" > sha256sums.txt
+        sha256sum "${CHECKSUM_FILES[@]}" >sha256sums.txt
         echo "Checksums (deterministic firmware binaries):"
         cat sha256sums.txt
     fi
@@ -269,7 +272,7 @@ echo "════════════════════════�
         [[ -f "${target}_build.log" ]] && ALL_FILES+=("${target}_build.log")
     done
     if [[ ${#ALL_FILES[@]} -gt 0 ]]; then
-        sha256sum "${ALL_FILES[@]}" > sha256sums_all.txt
+        sha256sum "${ALL_FILES[@]}" >sha256sums_all.txt
     fi
 )
 

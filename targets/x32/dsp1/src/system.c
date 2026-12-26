@@ -31,15 +31,19 @@ void systemPllSetBypass(bool bypass) {
 	if (bypass) {
 		// enable bypass-mode
 		*pPMCTL |= PLLBP;
-	}else{
+	} else {
 		// wait at least 4096 CLKIN cycles
-		for (i=0; i<4096; i++) { asm("nop;"); }
+		for (i = 0; i < 4096; i++) {
+			asm("nop;");
+		}
 		// disable bypass-mode
 		*pPMCTL &= ~PLLBP;
 	}
 
 	// wait 16 CCLK cycles
-	for (i=0; i<16; i++) { asm("nop;"); }
+	for (i = 0; i < 16; i++) {
+		asm("nop;");
+	}
 }
 
 void systemPllInit() {
@@ -110,7 +114,7 @@ void systemExternalMemoryInit() {
 	// set SDRRC and enable SDRAM read optimization
 	// RDIV from datasheet: RDIV = (f_SDCLK * t_REF/NRA) - (t_RAS + t_RP)
 	// RDIV from datasheet: RDIV = (131.072Hz * 64ms/4096) - (7 + 3ns) = 2039 = 2039 = 0x7F7
-	*pSDRRC = 0x7F7 | (1<<17) | SDROPT; // SDMODIFY is set to 0001 (default) and SDROPT is enabled
+	*pSDRRC = 0x7F7 | (1 << 17) | SDROPT; // SDMODIFY is set to 0001 (default) and SDROPT is enabled
 
 	//  SDCL3     = SDRAM CAS Latency = 3 cycles
 	//  X16DE     = SDRAM external bus width = 16 bits wide
@@ -131,10 +135,12 @@ void systemExternalMemoryInit() {
 
 	// Mapping Bank 1 to SDRAM and disable all other banks
 	*pEPCTL |= B1SD;
-	*pEPCTL &= ~(B0SD|B2SD|B3SD);
+	*pEPCTL &= ~(B0SD | B2SD | B3SD);
 
-    // wait at least 8 PCLK cycles before next activity
-    for (int i=0; i<20; i++) { asm("nop;"); }
+	// wait at least 8 PCLK cycles before next activity
+	for (int i = 0; i < 20; i++) {
+		asm("nop;");
+	}
 
 	// configure the AMI Control Register of Bank1 for the K4S281632E
 	// 1:1 mapping for 8 bits per byte
@@ -182,7 +188,6 @@ void systemSruInit(void) {
 	SRU(HIGH, DPI_PBEN07_I); // set Pin-Buffer to output (HIGH=Output, LOW=Input)
 	sysreg_bit_set(sysreg_FLAGS, FLG7O); // set flag-pins
 	sysreg_bit_clr(sysreg_FLAGS, FLG7); // turn on LED
-
 
 
 	// setting up DAI
@@ -263,21 +268,20 @@ void systemSruInit(void) {
 	SRU(HIGH, PBEN09_I); // TDM REC OUT
 
 
-
 	// setup SPI interface to i.MX25
 	// ========================================
 	// route SPI signals to i.MX25
-	SRU(DPI_PB01_O, SPI_MOSI_I);	// Connect DPI PB1 to MOSI
-	SRU(DPI_PB03_O, SPI_CLK_I); 	// Connect DPI PB3 to SPI CLK
-	SRU(DPI_PB04_O, SPI_DS_I);  	// Connect DPI PB4 to SPI ChipSelect
-	SRU(SPI_MISO_O, DPI_PB02_I);	// Connect MISO to DPI PB2
+	SRU(DPI_PB01_O, SPI_MOSI_I); // Connect DPI PB1 to MOSI
+	SRU(DPI_PB03_O, SPI_CLK_I);  // Connect DPI PB3 to SPI CLK
+	SRU(DPI_PB04_O, SPI_DS_I);   // Connect DPI PB4 to SPI ChipSelect
+	SRU(SPI_MISO_O, DPI_PB02_I); // Connect MISO to DPI PB2
 
-	SRU(SPI_MISO_PBEN_O, DPI_PBEN02_I);	// control PinBuffer for MISO by SPI-Hardware
+	SRU(SPI_MISO_PBEN_O, DPI_PBEN02_I); // control PinBuffer for MISO by SPI-Hardware
 
 	// set all other pins to input
-	SRU(LOW, DPI_PBEN01_I); 		// set to input
-	SRU(LOW, DPI_PBEN03_I); 		// set to input
-	SRU(LOW, DPI_PBEN04_I); 		// set to input
+	SRU(LOW, DPI_PBEN01_I);   // set to input
+	SRU(LOW, DPI_PBEN03_I);   // set to input
+	SRU(LOW, DPI_PBEN04_I);   // set to input
 }
 
 void systemSportInit() {
@@ -317,13 +321,13 @@ void systemSportInit() {
 	// SDEN_A	Enable serial port channel A DMA
 	// SCHEN_A	Enable serial port channel A DMA chaining
 	// SPTRAN	SPORT Channel A as transmitter
-	*pSPCTL0  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL0 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL0 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
-	*pSPCTL2  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL2 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL2 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
-	*pSPCTL4  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL4 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL4 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
-	*pSPCTL6  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
+	*pSPCTL6 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL6 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
 
 	// configure TDM8 receiver
@@ -333,13 +337,13 @@ void systemSportInit() {
 	// FSR 		Frame sync required
 	// SDEN_A 	Enable serial port channel A DMA
 	// SCHEN_A	Enable serial port channel A DMA chaining
-	*pSPCTL1  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL1 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL1 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
-	*pSPCTL3  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL3 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL3 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
-	*pSPCTL5  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL5 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL5 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
-	*pSPCTL7  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
+	*pSPCTL7 = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A;
 	*pSPCTL7 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B;
 
 	// configure DMA memory
@@ -365,9 +369,6 @@ void systemSportInit() {
 	*pCPSP5B = (((unsigned int)&audioRx_tcb[5][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP7A = (((unsigned int)&audioRx_tcb[6][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP7B = (((unsigned int)&audioRx_tcb[7][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
-
-
-
 
 
 	// set multichannel mode to 8 channels with 1 clock delay of framesync
@@ -425,8 +426,7 @@ void systemSportInit() {
 
 // ISR is called once on first falling edge of FrameSync
 #pragma interrupt_complete
-void misc0ISR(void)
-{
+void misc0ISR(void) {
 	systemSportInit();
 
 	// make sure, that this ISR is called only once

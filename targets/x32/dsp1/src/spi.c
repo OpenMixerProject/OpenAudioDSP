@@ -50,17 +50,17 @@
 */
 
 // ---- receive ----
-unsigned int spiRxRing[SPI_RX_RING_SIZE];	// received words (written by the DMA or by spiISR())
+unsigned int spiRxRing[SPI_RX_RING_SIZE]; // received words (written by the DMA or by spiISR())
 #if SPI_RX_USE_DMA
-int spiRx_tcb[SPI_RX_RING_SIZE][4];			// one DMA-TCB per word, chained to a ring
+int spiRx_tcb[SPI_RX_RING_SIZE][4];   // one DMA-TCB per word, chained to a ring
 #else
-static volatile int spiRxIsrWritePos = 0;	// next position that spiISR() writes
-static volatile bool spiRxLost = false;		// spiISR() had to drop a word (ring buffer full)
+static volatile int spiRxIsrWritePos = 0; // next position that spiISR() writes
+static volatile bool spiRxLost = false;  // spiISR() had to drop a word (ring buffer full)
 #endif
-static bool spiParserRestart = true;		// discard an incomplete message (receiver restarted)
-static int spiRxReadPos = 0;				// next word to parse
-static int spiRxLastWritePos = 0;			// last valid write position
-static bool spiRxActive = false;			// receiver is running
+static bool spiParserRestart = true;  // discard an incomplete message (receiver restarted)
+static int spiRxReadPos = 0;    // next word to parse
+static int spiRxLastWritePos = 0;   // last valid write position
+static bool spiRxActive = false;   // receiver is running
 
 // ---- transmit ----
 #pragma section("seg_pmda")
@@ -69,9 +69,9 @@ pm float spiCommData[SPI_DMA_COMMDATA_SIZE];
 #pragma section("seg_pmda")
 pm int spiTx_tcb[4];
 
-bool spiTxDmaActive = false;				// SPI is in transmit-DMA mode (status data for OMC)
-volatile bool spiTxDmaDone = false;			// set by the SPI interrupt when the transmit-DMA has finished
-volatile bool spiStatusSent = false;		// set when OMC has read the status data (restarts the VU-meter peaks)
+bool spiTxDmaActive = false;    // SPI is in transmit-DMA mode (status data for OMC)
+volatile bool spiTxDmaDone = false;   // set by the SPI interrupt when the transmit-DMA has finished
+volatile bool spiStatusSent = false;  // set when OMC has read the status data (restarts the VU-meter peaks)
 
 typedef enum {
 	LOOKING_FOR_START_MARKER,
@@ -261,14 +261,11 @@ bool spiRxCheckOverflow(void) {
 	return lost;
 }
 
-void spiCallback(void)
-{
-	if (spiTxDmaActive && spiTxDmaDone)
-	{
+void spiCallback(void) {
+	if (spiTxDmaActive && spiTxDmaDone) {
 		// the transmit-DMA is finished: switch back to receive-DMA
 		// check if chain-loading still in progress
-		if (!(SPICHS & *pSPIDMAC))
-		{
+		if (!(SPICHS & *pSPIDMAC)) {
 			spiDmaEnd(); // reconfigure to receive new commands
 		}
 	}
@@ -307,19 +304,19 @@ void spiDmaBegin(unsigned int* buffer, int len, bool receive) {
 void spiDmaEnd(void) {
 	// wait for complete DMA-transfer
 	if ((SPIS0 | SPIS1) & *pSPIDMAC) {
-       return;
-    }
+		return;
+	}
 	// wait for TX-buffer to be emptied into shift-register
 	if ((TXS & *pSPISTAT)) {
 		return;
-    }
-    // wait for the SPI-shift-register to finish shifting out
+	}
+	// wait for the SPI-shift-register to finish shifting out
 	if (!(SPIF & *pSPISTAT)) {
 		return;
-    }
+	}
 
 	spiStatusSent = true; // OMC has read the status data
-    spiRxBegin();
+	spiRxBegin();
 }
 
 #pragma interrupt_complete
@@ -348,8 +345,7 @@ void spiISR(void) {
 #endif
 }
 
-void spiProcessRxData(void)
-{
+void spiProcessRxData(void) {
 	// check for new valid data in spiRxRing[]
 	// we expect a message like:
 	// *LPV#
@@ -397,12 +393,12 @@ void spiProcessRxData(void)
 				// check for character '#'
 				if (data == SPI_END_MARKER) {
 					// we received a valid payload
-					unsigned short classId    = payload[0] & 0x000000FF;
-					unsigned short channel    = ((payload[0] & 0x0000FF00) >> 8);
-					unsigned short index      = ((payload[0] & 0x00FF0000) >> 16);
+					unsigned short classId = payload[0] & 0x000000FF;
+					unsigned short channel = ((payload[0] & 0x0000FF00) >> 8);
+					unsigned short index = ((payload[0] & 0x00FF0000) >> 16);
 					unsigned short valueCount = ((payload[0] & 0xFF000000) >> 24);
 					commExecCommand(classId, channel, index, valueCount, &payload[1]); // classId, channel, index, valuecount, values[]
-				}else{
+				} else {
 					// error: end-marker not found (message lost or too much data)
 					cyclemap[25]++;
 				}

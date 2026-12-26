@@ -75,7 +75,7 @@ fxMatrixUpmixer::fxMatrixUpmixer(int fxSlot, float* bufIn[], float* bufOut[], in
 }
 
 fxMatrixUpmixer::~fxMatrixUpmixer() {
-    // destructor
+	// destructor
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		_bufOut[0][s] = 0;
@@ -99,9 +99,6 @@ void fxMatrixUpmixer::process() {
 	vecsmltf(_bufSurroundOut[0], 0.5f, _bufSurroundOut[0], SAMPLES_IN_BUFFER);
 
 
-
-
-
 	// channels left and right
 	// =========================================================
 	// first calculate C / 2
@@ -112,9 +109,6 @@ void fxMatrixUpmixer::process() {
 	vecvsubf(_bufIn[1], &_bufTemp[0], _bufOut[1], SAMPLES_IN_BUFFER);
 
 
-
-
-
 	// channel surroundLeft and surroundRight
 	// =========================================================
 	// calc surround-signal: surround_signal = (Lin - Rin) / 2
@@ -123,7 +117,7 @@ void fxMatrixUpmixer::process() {
 
 	// feed delay line with current surround_signal
 	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for	(int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		_delayLine[_delayLineHead++] = _bufTemp[s];
 		if (_delayLineHead == FX_MATRIXUPMIXER_BUFFER_SIZE) {
 			_delayLineHead = 0;
@@ -135,7 +129,7 @@ void fxMatrixUpmixer::process() {
 		tail += FX_MATRIXUPMIXER_BUFFER_SIZE;
 	}
 	#pragma loop_count(SAMPLES_IN_BUFFER)
-	for	(int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 		_bufTemp[s] = _delayLine[tail++];
 		if (tail == FX_MATRIXUPMIXER_BUFFER_SIZE) {
 			tail = 0;
@@ -153,9 +147,6 @@ void fxMatrixUpmixer::process() {
 	memcpy(_bufSurroundOut[1], &_bufTemp[0], SAMPLES_IN_BUFFER);
 	// sR = -surround_signal
 	vecsmltf(&_bufTemp[0], -1.0f, _bufSurroundOut[2], SAMPLES_IN_BUFFER);
-
-
-
 
 
 	// channel LFE
