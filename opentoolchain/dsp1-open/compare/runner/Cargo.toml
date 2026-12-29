@@ -1,0 +1,10 @@
+[package]
+name = "dsp1-runner"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+[dependencies]
+sharc = { path = "../../../open-sharc-sim/crates/sharc" }
+sharc-obj = { path = "../../../open-sharc-toolchain/crates/sharc-obj" }
+sharc-isa = { path = "../../../open-sharc-toolchain/crates/sharc-isa" }
+[workspace]

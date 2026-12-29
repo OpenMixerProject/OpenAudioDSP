@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Test programs, which need more code: a third code region.
+# ADSP-21371 on the X32: like open-sharc-toolchain's adsp21371.mem, with the kernels of
+# kernels.s (seg_pmco) in block 2 and the 16 MiB SDRAM on bank 1.
+memory BLOCK0 internal base 0x80000 normal 0x92000 .. 0x99FFF
+memory BLOCK1 internal base 0xA0000 normal 0xB8000 .. 0xB9FFF
+memory BLOCK2 internal base 0xC0000 normal 0xC0000 .. 0xC1FFF
+memory BLOCK3 internal base 0xE0000 normal 0xE0000 .. 0xE1FFF
+memory SDRAM external normal 0x4000000 .. 0x43FFFFF
+# Only in the simulator (the ADSP-21469 has memory here, the ADSP-21371 has not).
+region CODE4  BLOCK0 pm48 0x8C100 .. 0x8FFFF
+region IVT    BLOCK0 pm48 0x90000 .. 0x900FF
+region CODE   BLOCK0 pm48 0x90100 .. 0x91554
+region CODE2  BLOCK2 pm48 0xC0000 .. 0xC0AA9
+region PMDATA BLOCK2 nw32 0xC1000 .. 0xC1FFF
+region DATA   BLOCK1 nw32 0xB8000 .. 0xB9FFF
+region DATA3  BLOCK3 nw32 0xE0000 .. 0xE0FFF
+region CODE3  BLOCK3 pm48 0xE0AAB .. 0xE0FFF
+region STACK  BLOCK3 nw32 0xE1800 .. 0xE1FFF
+region EXT    SDRAM  nw32 0x4000000 .. 0x407FFFF
+place .ivt IVT
+place seg_pmco seg_int_code CODE2
+place .text .text.* CODE
+overflow CODE CODE2
+overflow CODE2 CODE3
+overflow CODE3 CODE4
+overflow DATA DATA3
+place .pmdata .pmdata.* seg_pmda PMDATA
+place .data .data.* .rodata .rodata.* .bss .bss.* DATA
+place .ext .ext.* seg_ext_data EXT
+symbol __stack_start = start STACK
+symbol __stack_end = end STACK
+entry _start
