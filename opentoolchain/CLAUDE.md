@@ -27,8 +27,8 @@ zwei ADSP-21371, die der i.MX253 per SPI bootet. Der Port für den 21371 soll al
 ## Bauen und prüfen
 In Git Bash (gebaut wird in WSL unter `~/sharc-dev`):
 ```sh
-MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Claude/CCES/dsp1-open/tools/dsp1.sh          # DSP1 bauen und prüfen
-MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/Claude/CCES/dsp1-open/tools/dsp1.sh tools    # vorher Toolchain/Simulator neu bauen
+MSYS_NO_PATHCONV=1 wsl -e bash dsp1-open/tools/dsp1.sh          # DSP1 bauen und prüfen
+MSYS_NO_PATHCONV=1 wsl -e bash dsp1-open/tools/dsp1.sh tools    # vorher Toolchain/Simulator neu bauen
 ```
 Ergebnis: `dsp1-open/out/dsp1.ldr`. Erwartet werden `boot: … sections ok`, `glitches 0` und beim Stand
 vom 29.12.2026 `output 1d41cfb3`. Diese Prüfsumme ändert sich nur, wenn sich die Audioverarbeitung ändert.
