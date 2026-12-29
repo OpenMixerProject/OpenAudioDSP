@@ -387,8 +387,8 @@ extern "C" void misc0ISR(void) {
 	// SPTRAN	SPORT Channel A as transmitter
 	*pSPCTL0  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 	*pSPCTL0 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
+	// Only SPORT2A is wired. Enabling 2B DMA would prefetch from an unused TCB.
 	*pSPCTL2  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
-	*pSPCTL2 |= SLEN32 | CKRE | FSR | SDEN_B | SCHEN_B | SPTRAN;
 	// configure I2S transmitter
 	*pSPCTL4  = SLEN32 | CKRE | FSR | SDEN_A | SCHEN_A | SPTRAN;
 
@@ -415,7 +415,6 @@ extern "C" void misc0ISR(void) {
 	*pCPSP0A = (((unsigned int)&audioTx_tcb[0][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP0B = (((unsigned int)&audioTx_tcb[1][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP2A = (((unsigned int)&audioTx_tcb[2][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
-	*pCPSP2B = (((unsigned int)&audioTx_tcb[4][0][0] + 3) & OFFSET_MASK); // unused channel
 	*pCPSP4A = (((unsigned int)&audioTx_tcb[3][0][0] + 3) & OFFSET_MASK); // pointing DMA to desired memory
 	*pCPSP4B = (((unsigned int)&audioTx_tcb[4][0][0] + 3) & OFFSET_MASK); // unused channel
 
