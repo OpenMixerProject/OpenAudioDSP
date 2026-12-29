@@ -73,18 +73,26 @@ void systemPllInit() {
 	      = 528MHz < 800MHz <- this is valid
 	*/
 
-	// Step 1: enable input divider to match VCO-requirements lateron
-	// ================================================================
-	systemPllSetBypass(true);
-	*pPMCTL |= INDIV;
-	systemPllSetBypass(false);
+	// All settings are written in one step (Processor Hardware Reference v2.2 page 16-14, second method).
+	// Do not enable INDIV on its own first: with the boot multiplier 6 the VCO would run at only
+	// 2 * 6 * 8MHz = 96MHz. On the X32 the PLL then sometimes stayed at 48MHz CCLK, although
+	// PMCTL showed the new multiplier.
+	const unsigned int pll = INDIV | PLLM33 | PLLD1 | SDCKR2;
+	int i;
 
-	// Step 2: set PLL-configuration to the desired values
-	// ================================================================
-	systemPllSetBypass(true);
-	*pPMCTL = (INDIV | PLLM33 | PLLD1 | SDCKR2 | PLLBP | DIVEN);
-	*pPMCTL = (INDIV | PLLM33 | PLLD1 | SDCKR2 | PLLBP); // disable DIVEN (DIVEN is WriteOnly, so set the whole setting without DIVEN)
-	systemPllSetBypass(false);
+	// set multiplier and dividers and enter bypass-mode
+	*pPMCTL = pll | PLLBP;
+	// wait at least 4096 CLKIN cycles until the PLL has locked (CCLK = CLKIN in bypass-mode)
+	for (i=0; i<8192; i++) { asm("nop;"); }
+	// leave bypass-mode
+	*pPMCTL = pll;
+	for (i=0; i<16; i++) { asm("nop;"); }
+
+	// load the post divider: not together with PLLBP. DIVEN is WriteOnly, so write the whole setting without it afterwards
+	*pPMCTL = pll | DIVEN;
+	for (i=0; i<16; i++) { asm("nop;"); }
+	*pPMCTL = pll;
+	for (i=0; i<16; i++) { asm("nop;"); }
 }
 
 void systemExternalMemoryInit() {
