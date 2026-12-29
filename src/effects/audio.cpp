@@ -283,6 +283,7 @@ void audioProcessData(void) {
 	}
 
 	// copy interleaved DMA input-buffer from i.MX253 input channel buffers
+	const int i2sBase = (audioBufferOffset / BUFFER_SIZE) * BUFFER_SIZE_I2S;
 	#pragma loop_count(2)
 	for (int i_ch = 0; i_ch < 2; i_ch++) {
 		float* dst = &audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_IMXIN_LEFT + i_ch][0];
@@ -291,7 +292,7 @@ void audioProcessData(void) {
 		for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
 			// receive audio-data as 24-bit integer via I2S
 			// as the DSP is working internally with values between -2^31.0f and +2^31.0f we have to multiply by 256 first
-			dst[s] = (float)audioLinuxRxBuf[s * 2 + i_ch] * 256.0f;
+			dst[s] = (float)audioLinuxRxBuf[i2sBase + s * 2 + i_ch] * 256.0f;
 		}
 	}
 
