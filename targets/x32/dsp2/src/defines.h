@@ -1,42 +1,44 @@
 #ifndef DEFINES_H_
 #define DEFINES_H_
 
-// this is the "general-purpose"-configuration with most of the effect-plugins
-#ifndef FX_USE_REVERB
-#define FX_USE_REVERB				1
-#endif
-#ifndef FX_USE_DYNAMICEQ
-#define FX_USE_DYNAMICEQ			1
-#endif
-#ifndef FX_USE_GUITARAMP
-#define FX_USE_GUITARAMP			1	// GuitarAmp with Cabinet-emulation and more Guitar-stuff
-#endif
-#ifndef FX_USE_DEFEEDBACK
-#define FX_USE_DEFEEDBACK			1	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
-#endif
-#ifndef FX_USE_ROOMCAL
-#define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
+#define DSP2_MODE						0	// Mode 0=Default DSP-Programs, Mode 1=Upmixing and MultiBandComp
+
+
+#if DSP2_MODE == 0
+	// this is the "general-purpose"-configuration with most of the effect-plugins
+	#define FX_USE_REVERB				1
+	#define FX_USE_DYNAMICEQ			1
+	#define FX_USE_GUITARAMP			1	// GuitarAmp with Cabinet-emulation and more Guitar-stuff
+	#define FX_USE_DEFEEDBACK			1	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+	#define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
+	#define FX_USE_ROOM					1	// early reflections and short reverb of a stage for close-miked bands. Needs 1000 words program-memory: set to 0 for the program with TrueEQ and Upmixer
+
+	// special functions
+	#define FX_USE_TRUEEQ				0	// a true-curve-EQ that uses a resulting EQ-curve without the Crown-Effect
+	#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+	#define FX_USE_MULTIBANDCOMPRESSOR	0	// working multiband-compressor, but configuration in OMC has to be improved
+	#define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
+	#define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
+	#define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
+#elif DSP2_MODE == 1
+	// this is the "general-purpose"-configuration with most of the effect-plugins
+	#define FX_USE_REVERB				1
+	#define FX_USE_DYNAMICEQ			0
+	#define FX_USE_GUITARAMP			0	// GuitarAmp with Cabinet-emulation and more Guitar-stuff
+	#define FX_USE_DEFEEDBACK			0	// neural-network-based DeFeeback-Plugin using dynamic notch-filters
+	#define FX_USE_ROOMCAL				1	// FFT-based multi-PEQ auto-RoomCalibration that uses a room-mic to flatten the room-response
+	#define FX_USE_ROOM					1	// early reflections and short reverb of a stage for close-miked bands. Needs 1000 words program-memory: set to 0 for the program with TrueEQ and Upmixer
+
+	// special functions
+	#define FX_USE_TRUEEQ				1	// a true-curve-EQ that uses a resulting EQ-curve without the Crown-Effect
+	#define FX_USE_UPMIXER				1	// enables a stereo-decompositing and 5.1-surround-upmixing effect
+	#define FX_USE_MULTIBANDCOMPRESSOR	1	// working multiband-compressor, but configuration in OMC has to be improved
+	#define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
+	#define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
+	#define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
+#elif DSP2_MODE == 2
 #endif
 
-// special functions
-#ifndef FX_USE_TRUEEQ
-#define FX_USE_TRUEEQ				0	// a true-curve-EQ that uses a resulting EQ-curve without the Crown-Effect
-#endif
-#ifndef FX_USE_UPMIXER
-#define FX_USE_UPMIXER				0	// enables a stereo-decompositing and 5.1-surround-upmixing effect
-#endif
-#ifndef FX_USE_MULTIBANDCOMPRESSOR
-#define FX_USE_MULTIBANDCOMPRESSOR	0	// working multiband-compressor, but configuration in OMC has to be improved
-#endif
-#ifndef FX_USE_OVERDRIVE
-#define FX_USE_OVERDRIVE			0	// quite simple overdrive effect. GuitarAmp sounds better
-#endif
-#ifndef FX_USE_DEFEEDBACK_LIGHT
-#define FX_USE_DEFEEDBACK_LIGHT		0	// neural-network-based DeFeedback-Plugin using simple gate-approach
-#endif
-#ifndef FX_USE_MATRIXUPMIXER
-#define FX_USE_MATRIXUPMIXER		0	// enables a matrix-based stereo-to-5.1-upmixer
-#endif
 
 // special functions are for testing-purposes and will be removed in a future release
 #ifndef USE_SPECIAL_UPMIXER

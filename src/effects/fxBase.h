@@ -17,6 +17,7 @@ enum fxType {
 	FX_GUITARAMP,
 	FX_ROOMCAL,
 	FX_TRUEEQ,
+	FX_ROOM,
 
 	FX_DEMO
 };

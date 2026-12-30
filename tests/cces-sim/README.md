@@ -17,6 +17,6 @@ printf() needs a lot of memory, so some effects of DSP2 have to be disabled for 
 `bench_fx` prints a checksum of the output: compare two versions with the environment variable `SIM_REPO`.
 
 Limits: the simulator does not model the wait states of the SDRAM and hangs when the SPORT-DMA is enabled.
-The real load of effects with SDRAM buffers (reverb, delay, chorus, RTA) is therefore higher.
+The real load of effects with SDRAM buffers (reverb, room, delay, chorus, RTA) is therefore higher.
 
 `run_sim_tests.sh` and `../host2` are older tests that use the previous directory layout.

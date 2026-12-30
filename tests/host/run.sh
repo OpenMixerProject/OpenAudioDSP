@@ -14,3 +14,8 @@ for kernel in fader dynamics; do
         -lm -o "$build/test_$kernel"
     "$build/test_$kernel"
 done
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -Wno-unknown-pragmas ${CXXFLAGS:--O2} \
+    -I"$root/src/effects" -I"$root/tests/host" "$root/tests/host/test_room.cpp" "$root/src/effects/roomKernel.cpp" \
+    -o "$build/test_room"
+"$build/test_room"
