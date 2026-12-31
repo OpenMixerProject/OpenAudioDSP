@@ -30,7 +30,7 @@ sed -e 's/int dummy = \*(int\*)SDRAM_START;/(void)*(volatile int*)SDRAM_START;/'
     -e 's/\*pSYSCTL |= MSEN;/& NOP();/' "$s/system.cpp" > "$out/system.cpp"
 "$b/sharc-as" "$cpu" "$h/../dsp1-open/start.s" -o "$out/start.o"
 "$b/sharc-as" "$cpu" "$s/interrupts.s" -o "$out/interrupts.o"
-"${CXX_DRIVER:-$t/tools/sharc-cxx/sharc-cxx}" "$cpu" -Os --emit-llvm -DCORE0 -DNDEBUG \
+"${CXX_DRIVER:-$t/tools/sharc-cxx/sharc-cxx}" "$cpu" -Os --emit-llvm -DCORE0 -DNDEBUG -DDFB_BOOT_TABLE \
     -I"${DSP2_INCLUDE:-$h/include}" -I"$s" -I"$p/src/effects" -I"$p/include" \
     -I"$p/targets/x32/dsp2/system" -I"$t/tools/sharc-cxx/include" "$@" \
     "$out"/{dsp2,system}.cpp "$s"/{audio_io,comm,spi}.cpp "$p"/src/effects/*.cpp > "$out/program.ll"

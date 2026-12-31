@@ -45,6 +45,9 @@
 #include "dsp2.h"
 #include "system.h"
 #include "audio.h"
+#ifdef DFB_BOOT_TABLE
+#include "fxDeFeedback.h"
+#endif
 #include "spi.h"
 #include <cycles.h>
 
@@ -79,6 +82,9 @@ int main() {
 	systemExternalMemoryInit();
 	systemSruInit();
 	openx32Init();
+#ifdef DFB_BOOT_TABLE
+	fxDeFeedback::initTable();
+#endif
 	spiInit();
 	audioIoInit();
 	audioInit();

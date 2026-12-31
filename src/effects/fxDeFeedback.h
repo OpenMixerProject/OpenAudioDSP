@@ -78,6 +78,9 @@ typedef void (*dfbTrackHook_t)(void* ctx, int frame, float freqHz, const float* 
 
 class fxDeFeedback : public fx {
     public:
+#ifdef DFB_BOOT_TABLE
+        static void initTable();
+#endif
 		fxDeFeedback(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
         ~fxDeFeedback();
         void rxData(float data[], int len);
@@ -134,7 +137,11 @@ class fxDeFeedback : public fx {
         float _ring[DFB_N];         // mono input history (normalized to +/-1.0)
         float _work[2 * DFB_NC];    // complex FFT working buffer (interleaved re/im)
         float _pow[DFB_NBINS];      // power-spectrum of the last frame
-        float _cosTab[DFB_NC + 1];  // cos(2*pi*i/DFB_N) for i = 0...DFB_N/2
+#ifdef DFB_BOOT_TABLE
+        static float _cosTab[DFB_NC + 1];
+#else
+        float _cosTab[DFB_NC + 1];
+#endif
         int _ringPos;
         int _frameStart;
         int _phase;

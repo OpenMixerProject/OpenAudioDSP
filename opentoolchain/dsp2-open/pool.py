@@ -54,7 +54,7 @@ for result, words in sites:
     sizes[ctor[1]] = int(words)
 
 large = sizes.pop('fxDeFeedback', 0)
-check(sizes and 328 < large <= 3678 and large % 2 == 0, f'DeFeedback needs {large} words')
+check(sizes and large == 3165, f'DeFeedback needs {large} words')
 for name, words in sizes.items():
     check(0 < words <= 328, f'{name} needs {words} words, only DeFeedback may exceed 328')
 print('#define SMALL_WORDS', (max(sizes.values()) + 1) & ~1)

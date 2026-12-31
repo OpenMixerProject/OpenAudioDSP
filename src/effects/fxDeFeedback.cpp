@@ -73,6 +73,20 @@
 // 10*log10(P) of a full-scale sine with Hann-window: |X| = N/4 -> P = (N/4)^2
 #define DFB_FULLSCALE_DB      (20.0f * 2.40823997f)  // 20*log10(256) = 48.165dB for N = 1024
 
+// FFT twiddles, real FFT unpacking and Hann window use the same table.
+static void fillCosTable(float* table) {
+	for (int i = 0; i <= DFB_NC; i++) {
+		table[i] = cosf(2.0f * M_PI * (float)i / (float)DFB_N);
+	}
+}
+
+#ifdef DFB_BOOT_TABLE
+float fxDeFeedback::_cosTab[DFB_NC + 1];
+void fxDeFeedback::initTable() {
+	fillCosTable(_cosTab);
+}
+#endif
+
 #pragma optimize_for_space
 fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -85,10 +99,9 @@ fxDeFeedback::fxDeFeedback(int fxSlot, float* bufIn[], float* bufOut[], int chan
 	// channelMode: 1 = mono, 2 = stereo (fx::_channelMode is a bool and can not distinguish these)
 	_stereo = (channelMode >= 2);
 
-	// cos-table for FFT-twiddles, real-FFT-unpacking and Hann-window
-	for (int i = 0; i <= DFB_NC; i++) {
-		_cosTab[i] = cosf(2.0f * M_PI * (float)i / (float)DFB_N);
-	}
+#ifndef DFB_BOOT_TABLE
+	fillCosTable(_cosTab);
+#endif
 
 	// default parameters
 	_threshold = 0.77f; // sensitivity 0.5
