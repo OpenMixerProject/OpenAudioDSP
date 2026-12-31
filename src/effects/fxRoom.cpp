@@ -65,7 +65,7 @@ void fxRoom::rxData(float data[], int len) {
 void fxRoom::process() {
 	if (_startup) {
 		// clear the used SD-RAM
-		int end = _extMemClearPos + 1024;
+		int end = _extMemClearPos + clearWords;
 		if (end > _extMemSize) end = _extMemSize;
 		#pragma no_vectorization // no SIMD-access to the SDRAM
 		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;

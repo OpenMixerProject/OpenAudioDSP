@@ -99,7 +99,6 @@ typedef struct { float z1, z2; } BiquadState;
 #define FDN_L3 2801
 
 // Diffusor des Raummodells
-#define UPMIX_CLEAR_PER_BLOCK       1024
 #define UPMIX_DIFF_IN_G             0.70f       // Eingangs-Diffusion (0.5..0.75, 0 = aus)
 #define UPMIX_DIFF_LOOP_G           0.50f       // Diffusion in der Rueckkopplung (0.3..0.6, 0 = aus)
 #define DIFF_IN_N                   4

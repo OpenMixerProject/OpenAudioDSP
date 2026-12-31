@@ -245,13 +245,14 @@ void fxUpmixer::rxData(float data[], int len) {
 void fxUpmixer::process() {
 	if (_startup) {
 		// clear the used SD-RAM
-		int end = _extMemClearPos + UPMIX_CLEAR_PER_BLOCK;
+		int end = _extMemClearPos + clearWords;
 		if (end > _extMemSize) end = _extMemSize;
 		for (int k = _extMemClearPos; k < end; k++) _extMem[k] = 0.0f;
 		_extMemClearPos = end;
 
 		for (int ch = 0; ch < 6; ch++) {
-			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) _bufOut[ch][i] = 0.0f;
+			float* out = ch < 2 ? _bufOut[ch] : _bufSurroundOut[ch - 2];
+			for (int i = 0; i < SAMPLES_IN_BUFFER; i++) out[i] = 0.0f;
 		}
 
 		if (_extMemClearPos >= _extMemSize) {

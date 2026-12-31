@@ -50,7 +50,6 @@
 #pragma optimize_for_space // program-memory is very limited: prefer small code over speed
 
 #define FX_TS_LN_MAX_GAIN			(FX_TRANSIENTSHAPER_MAX_GAIN_DB * 0.11512925465f)	// dB -> ln(gain): ln(10)/20
-#define FX_TS_CLEAR_PER_BLOCK		256		// samples per channel cleared per call of process() during startup
 
 fxTransientshaper::fxTransientshaper(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -206,7 +205,9 @@ void fxTransientshaper::process() {
 
 	if (_startup) {
 		// clear the delay-lines in external memory in small steps and output silence meanwhile
-		for (int i = 0; (i < FX_TS_CLEAR_PER_BLOCK) && (_clearPos < FX_TRANSIENTSHAPER_BUFFER_SIZE); i++) {
+		int end = _clearPos + clearWords / 2;
+		if (end > FX_TRANSIENTSHAPER_BUFFER_SIZE) end = FX_TRANSIENTSHAPER_BUFFER_SIZE;
+		while (_clearPos < end) {
 			_delayLine[0][_clearPos] = 0.0f;
 			_delayLine[1][_clearPos] = 0.0f;
 			_clearPos++;

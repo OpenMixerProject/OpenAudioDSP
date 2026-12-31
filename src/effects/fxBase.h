@@ -26,6 +26,7 @@ class fx {
 	public:
 		fx(int fxSlot, float* bufIn[], float* bufOut[], int channelMode); // constructor
 		void setSampleRate(float sampleRate);
+		static void beginBlock(fx* const slots[]);
 		virtual void process() = 0;
 		virtual void rxData(float data[], int len) = 0;
 		virtual fxType getType() = 0;
@@ -36,6 +37,7 @@ class fx {
 		static void* operator new(size_t size) throw() { return malloc(size); }
 		static void operator delete(void* ptr) { free(ptr); }
 	protected:
+		static int clearWords;
 		bool _startup;
 		int _fxSlot;
 		int _channelMode;

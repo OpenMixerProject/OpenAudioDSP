@@ -24,6 +24,19 @@
 
 #include "fxBase.h"
 
+int fx::clearWords = 256;
+
+void fx::beginBlock(fx* const slots[]) {
+	// Split 256 SDRAM writes evenly, in stereo pairs. Freeze the share until
+	// the next block so a finishing slot cannot increase later slots' budget.
+	static const int share[] = {0, 256, 128, 84, 64, 50, 42, 36, 32};
+	int starting = 0;
+	for (int i = 0; i < 8; i++) {
+		if (slots[i] && slots[i]->_startup) starting++;
+	}
+	clearWords = share[starting];
+}
+
 fx::fx(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) {
 	// take the memory-slot-address (we have 8 of them)
 	_startup = true;

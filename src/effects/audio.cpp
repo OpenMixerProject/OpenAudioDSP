@@ -414,6 +414,7 @@ void audioProcessData(void) {
 		// perform stereo-decompositing and 5.1 upmixing
 		fxUpmixerProcess();
 	#else
+		fx::beginBlock(fxSlots);
 		#pragma loop_count(8)
 		for (int i = 0; i < 8; i++) {
 			if (fxSlots[i] != NULL) {
