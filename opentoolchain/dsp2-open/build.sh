@@ -43,7 +43,20 @@ opt -internalize-public-api-list=main,audioRxISR,spiISR,misc0ISR \
     "$out/program.ll" -o "$out/program.bc"
 # Each internal SRAM block is smaller than the combined C++ text section.
 "${LOWER:-$b/sharc-lower}" "$out/program.bc" | \
-    sed -E 's/^(static (void|float|unsigned) ([A-Za-z0-9_]+)\(.*\)[;{])$/__attribute__((section(".text.\3"))) \1/' > "$out/program.c"
+    sed -E 's/^(static (void|float|unsigned) ([A-Za-z0-9_]+)\(.*\)[;{])$/__attribute__((section(".text.\3"))) \1/' | \
+    awk '
+    /^#pragma optimize_for_speed/ {
+        pragma = $0
+        if (getline <= 0) exit 1
+        if (/static void _ZN(12fxDeFeedback7process|11fxDynamicEQ7process|9fxRoomCal(7process|9applyPeqs))Ev\(.*\)\{$/) {
+            pragma = "#pragma optimize_for_space"
+            count++
+        }
+        print pragma
+    }
+    { print }
+    END { if (count != 4) { print "Check DSP2 size overrides" > "/dev/stderr"; exit 1 } }
+    ' > "$out/program.c"
 "$b/sharc-cc" "$cpu" -Os -fdata-sections -c "$out/program.c" -o "$out/program.o"
 # Explicit objects let --gc-sections discard unused math functions. Match
 # the runtime's strict -O2 settings, including for size-optimized firmware.
