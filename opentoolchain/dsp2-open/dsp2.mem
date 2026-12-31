@@ -15,11 +15,27 @@ region TABLES BLOCK3 nw32 0xE1CE0 .. 0xE1D7F
 region STACK  BLOCK3 nw32 0xE1D80 .. 0xE1FFF
 place .ivt IVT
 place seg_int_code CODE
+# Profiled with place-stack-hot.py at 4ba0481. Keep this order: the short
+# sections affect cache placement. CODE3 shares its SRAM bank with STACK.
+place .text._ZN9fxRoomCal9resetPeqsEv CODE2
+place .text._ZL8gaBiquadPKfPfS0_S1_ CODE2
+place .text._ZN8fxReverb7processEv CODE2
+place .text._ZN9fxRoomCal13gridFrequencyEi CODE2
+place .text._ZL6gaClipPfffS_PK7sGaKnee CODE2
+place .text._ZN6fxRoomD0Ev CODE2
+place .text._ZN11fxGuitarAmp14processChannelEP10sGaChannelPfS2_ CODE2
+place .text._ZN9fxRoomCalD2Ev CODE2
+place .text._ZN11fxDynamicEQ7processEv CODE2
+place .text._ZN6fxRoom7processEv CODE2
+place .text._ZN9fxRoomCalD0Ev CODE2
+place .text._ZN10roomKernel7processEPKfS1_PfS2_ CODE2
 place .text .text.* CODE
 overflow CODE CODE2
 overflow CODE2 CODE3
 place .pmdata .pmdata.* PMDATA
 place .rodata CONST
+# Leave enough space in TABLES for the DSP2 vtables.
+place .rodata.__ZN9fxRoomCal10backgroundEv.cpool CONST
 place .rodata.* .data.__ZTV* TABLES
 place .data .data.* .bss .bss.* DATA
 symbol __stack_start = start STACK
