@@ -1,0 +1,27 @@
+# ADSP-21371, X32 DSP2. Internal SRAM block 1 is distinct from external bank 1.
+# External bank 1 holds only data, accessed after systemExternalMemoryInit().
+memory BLOCK0 internal base 0x80000 normal 0x98000 .. 0x99FFF
+memory BLOCK1 internal base 0xA0000 normal 0xB8000 .. 0xB9FFF
+memory BLOCK2 internal base 0xC0000 normal 0xC0000 .. 0xC1FFF
+memory BLOCK3 internal base 0xE0000 normal 0xE0000 .. 0xE1FFF
+region IVT    BLOCK0 pm48 0x90000 .. 0x900FF
+region CODE   BLOCK0 pm48 0x90100 .. 0x91443
+region CONST  BLOCK0 nw32 0x99E66 .. 0x99FFF
+region DATA   BLOCK1 nw32 0xB8000 .. 0xB9FFF
+region CODE2  BLOCK2 pm48 0xC0000 .. 0xC118B
+region PMDATA BLOCK2 nw32 0xC1A52 .. 0xC1FFF
+region CODE3  BLOCK3 pm48 0xE0000 .. 0xE133F
+region TABLES BLOCK3 nw32 0xE1CE0 .. 0xE1D7F
+region STACK  BLOCK3 nw32 0xE1D80 .. 0xE1FFF
+place .ivt IVT
+place seg_int_code CODE
+place .text .text.* CODE
+overflow CODE CODE2
+overflow CODE2 CODE3
+place .pmdata .pmdata.* PMDATA
+place .rodata CONST
+place .rodata.* .data.__ZTV* TABLES
+place .data .data.* .bss .bss.* DATA
+symbol __stack_start = start STACK
+symbol __stack_end = end STACK
+entry _start
