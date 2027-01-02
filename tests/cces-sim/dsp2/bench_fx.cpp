@@ -13,6 +13,13 @@ float pm peqCoeffs[5 * 4];
 uint32_t spiTimeoutCounter = 0;
 extern "C" int adi_osal_Init(void) { return 0; }
 
+// default-settings of OpenMixerControl, fxRoom is silent without parameters
+static float roomParams[35] = {
+	1.000000f, 240.000000f, 0.560000f, 0.000000f, 0.501187f, 0.251189f, 1.000000f, 0.013005f, 0.692136f, 0.025840f, 0.480297f,
+	0.879028f, 0.863074f, 0.845933f, 0.827446f, 0.806077f, 0.784574f, 0.761649f, 0.735749f,
+	0.867766f, 0.850458f, 0.831897f, 0.811921f, 0.788885f, 0.765768f, 0.741192f, 0.713514f,
+	0.753018f, 0.723278f, 0.692052f, 0.659216f, 0.622340f, 0.586401f, 0.549365f, 0.509103f};
+
 #ifndef BLOCKS
 #define BLOCKS 400
 #endif
@@ -29,6 +36,7 @@ static void run(int fxId, const char* name, int blocks) {
 	phase = 0.0f;
 	int heapBefore = heap_space_unused(0);
 	audioFxChangeSlot(0, fxId, 2);
+	if (fxId == FX_ROOM) audioFxData(0, roomParams, 35);
 	int heapAfter = heap_space_unused(0);
 	uint32_t hash = 0;
 	float sumAbs = 0.0f, last[2] = {0, 0};
@@ -82,6 +90,7 @@ int main() {
 	run(FX_REVERB, "reverb", BLOCKS);
 	run(FX_ROOMCAL, "roomcal", BLOCKS);
 	run(FX_DEFEEDBACK, "defeedback", 5 * BLOCKS);
+	run(FX_ROOM, "room", BLOCKS);
 #endif
 	printf("DONE\n");
 	return 0;

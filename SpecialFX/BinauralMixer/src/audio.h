@@ -1,0 +1,22 @@
+#ifndef __AUDIO_H__
+#define __AUDIO_H__
+
+#include "dsp2.h"
+
+extern float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER];
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern volatile uint32_t audioGlitchCounter;
+
+// function prototypes
+void audioInit(void);
+void audioProcessData(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

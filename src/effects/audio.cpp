@@ -58,6 +58,7 @@
 	#include "fxRoomCal.h"
 	#include "fxUpmixer.h"
 	#include "fxTrueEQ.h"
+	#include "fxRoom.h"
 #endif
 
 /*
@@ -318,6 +319,11 @@ void audioFxChangeSlot(int fxSlot, int newFxId, int channelMode) {
 		case FX_TRUEEQ:
 				#if FX_USE_TRUEEQ == 1
 			fxSlots[fxSlot] = new fxTrueEQ(fxSlot, fxInBuf, fxOutBuf, channelMode);
+				#endif
+			break;
+		case FX_ROOM:
+				#if FX_USE_ROOM == 1
+			fxSlots[fxSlot] = new fxRoom(fxSlot, fxInBuf, fxOutBuf, channelMode);
 				#endif
 			break;
 		//case FX_DEMO:
