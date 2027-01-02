@@ -56,7 +56,7 @@ fxDemo::fxDemo(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : f
 }
 
 fxDemo::~fxDemo() {
-    // destructor
+	// destructor
 }
 
 void fxDemo::setParameters(float delayMs) {
@@ -92,12 +92,12 @@ void fxDemo::process() {
 
 
 	int tail;
-    float sampleL;
-    float sampleR;
+	float sampleL;
+	float sampleR;
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-	    // Step 1: read sample from delayLine
+		// Step 1: read sample from delayLine
 		tail = _delayLineHead - _delayLineTailOffset;
 		while (tail < 0) {
 			tail += _delayLineBufferSize;
@@ -105,14 +105,14 @@ void fxDemo::process() {
 		sampleL = _delayLineL[tail];
 		sampleR = _delayLineR[tail];
 
-	    // Step 2: process delayed data
+		// Step 2: process delayed data
 		// do something here
 
-	    // Step 3: output samples
-	    _bufOut[0][s] = sampleL;
-	    _bufOut[1][s] = sampleR;
+		// Step 3: output samples
+		_bufOut[0][s] = sampleL;
+		_bufOut[1][s] = sampleR;
 
-	    // Step 4: write sample to delayLine
+		// Step 4: write sample to delayLine
 		_delayLineL[_delayLineHead] = _bufIn[0][s];
 		_delayLineR[_delayLineHead] = _bufIn[1][s];
 		_delayLineHead++;

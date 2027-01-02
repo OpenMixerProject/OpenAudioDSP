@@ -31,7 +31,9 @@ static const char* readWav(const char* name, std::vector<float> out[2]) {
 	for (size_t pos = 12; pos + 8 <= d.size();) {
 		size_t size = read32(d, pos + 4), data = pos + 8;
 		if (!memcmp(&d[pos], "fmt ", 4) && size >= 16 && data + size <= d.size()) {
-			format = read16(d, data); channels = read16(d, data + 2); bits = read16(d, data + 14);
+			format = read16(d, data);
+			channels = read16(d, data + 2);
+			bits = read16(d, data + 14);
 			if (format == 0xFFFE && size >= 26) format = read16(d, data + 24); // extensible
 			if (read32(d, data + 4) != 48000) return "samplerate has to be 48kHz";
 		} else if (!memcmp(&d[pos], "data", 4)) {
@@ -44,7 +46,11 @@ static const char* readWav(const char* name, std::vector<float> out[2]) {
 					uint32_t raw = 0;
 					for (size_t b = 0; b < bytes; b++) raw |= (uint32_t)d[p + b] << (32 - bits + 8 * b);
 					float x;
-					if (format == 3) { memcpy(&x, &raw, 4); x *= 2147483648.0f; } else x = (float)(int32_t)raw;
+					if (format == 3) {
+						memcpy(&x, &raw, 4);
+						x *= 2147483648.0f;
+					} else
+						x = (float)(int32_t)raw;
 					out[ch].push_back(x);
 				}
 			}
@@ -61,15 +67,25 @@ int main(int argc, char* argv[]) {
 		printf("room_wav <in.wav|impulse> <out.wav> [preset=club|theater|stage|rehearsal] [size= rt60= bass= high= predelay= diffusion= early= late= width= lowcut= highcut= dry=]\n");
 		return 1;
 	}
-	const struct { const char* name; float* value; } parameters[] = {{"size", &s.size}, {"rt60", &s.rt60}, {"bass", &s.bass}, {"high", &s.high}, {"predelay", &s.predelayMs},
+	const struct {
+		const char* name;
+		float* value;
+	} parameters[] = {{"size", &s.size}, {"rt60", &s.rt60}, {"bass", &s.bass}, {"high", &s.high}, {"predelay", &s.predelayMs},
 		{"diffusion", &s.diffusion}, {"early", &s.earlyDb}, {"late", &s.lateDb}, {"width", &s.width}, {"lowcut", &s.lowCut}, {"highcut", &s.highCut}, {"dry", &s.dry}};
 	for (int i = 3; i < argc; i++) {
 		std::string arg = argv[i];
 		size_t equal = arg.find('=');
 		std::string name = arg.substr(0, equal), value = equal == std::string::npos ? "" : arg.substr(equal + 1);
 		bool found = name == "preset" && roomPreset(value.c_str(), s);
-		for (const auto& p : parameters) if (name == p.name && !value.empty()) { *p.value = strtof(value.c_str(), nullptr); found = true; }
-		if (!found) { printf("unknown parameter: %s\n", argv[i]); return 1; }
+		for (const auto& p : parameters)
+			if (name == p.name && !value.empty()) {
+				*p.value = strtof(value.c_str(), nullptr);
+				found = true;
+			}
+		if (!found) {
+			printf("unknown parameter: %s\n", argv[i]);
+			return 1;
+		}
 	}
 
 	std::vector<float> in[2], out;
@@ -94,13 +110,19 @@ int main(int argc, char* argv[]) {
 	for (int i = 0; i < 1000; i++) kernel->process(silence, silence, l, r); // wait for the smoothed parameters
 	for (size_t i = 0; i < length; i += ROOM_BLOCK) {
 		kernel->process(&in[0][i], &in[1][i], l, r);
-		for (int n = 0; n < ROOM_BLOCK; n++) { out.push_back(l[n] / 2147483648.0f); out.push_back(r[n] / 2147483648.0f); }
+		for (int n = 0; n < ROOM_BLOCK; n++) {
+			out.push_back(l[n] / 2147483648.0f);
+			out.push_back(r[n] / 2147483648.0f);
+		}
 	}
 
 	uint32_t bytes = (uint32_t)(out.size() * 4);
 	uint32_t header[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 3 | 2 << 16, 48000, 48000 * 8, 8 | 32 << 16, 0x61746164, bytes};
 	FILE* file = fopen(argv[2], "wb");
-	if (!file) { printf("cannot write %s\n", argv[2]); return 1; }
+	if (!file) {
+		printf("cannot write %s\n", argv[2]);
+		return 1;
+	}
 	bool ok = fwrite(header, 4, 11, file) == 11 && fwrite(out.data(), 4, out.size(), file) == out.size();
 	return fclose(file) == 0 && ok ? 0 : 1;
 }

@@ -101,7 +101,7 @@ int main() {
 	CYCLES_INIT(systemStats);
 
 	// the main-loop
-	while(1) {
+	while (1) {
 		// check for new audio-data to process
 		if (audioReady) {
 			CYCLES_START(systemStats);

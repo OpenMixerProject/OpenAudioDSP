@@ -1,16 +1,36 @@
 import sys
-d=sys.argv[1]
-def rd(f): return open(d+f,encoding='latin1',newline='').read().replace('\r\n','\n')
-def wr(f,t): open(d+f,'w',encoding='latin1',newline='\n').write(t)
-t=rd('/dsp1.c')
-a='	systemPllInit();\n	systemExternalMemoryInit();\n	systemSruInit();\n'; assert t.count(a)==1
-t=t.replace(a,'	systemPllInit();\n	systemSruInit();\n	unsigned int pllResult = systemPllCheck();\n	systemExternalMemoryInit();\n')
-a='	memset((uint32_t*)cyclemap, 0, sizeof(cyclemap));\n'; assert t.count(a)==1
-t=t.replace(a,a+'	cyclemap[26] = pllResult; // diagnosis: attempt, MHz after the first programming, MHz now; glitches are added\n')
-a='int main()\n'; assert t.count(a)==1
-t=t.replace(a,'extern unsigned int systemPllCheck(void);\n\n'+a); wr('/dsp1.c',t)
-t=rd('/system.c')
-t+='''
+
+d = sys.argv[1]
+
+
+def rd(f):
+    return open(d + f, encoding="latin1", newline="").read().replace("\r\n", "\n")
+
+
+def wr(f, t):
+    open(d + f, "w", encoding="latin1", newline="\n").write(t)
+
+
+t = rd("/dsp1.c")
+a = "	systemPllInit();\n	systemExternalMemoryInit();\n	systemSruInit();\n"
+assert t.count(a) == 1
+t = t.replace(
+    a,
+    "	systemPllInit();\n	systemSruInit();\n	unsigned int pllResult = systemPllCheck();\n	systemExternalMemoryInit();\n",
+)
+a = "	memset((uint32_t*)cyclemap, 0, sizeof(cyclemap));\n"
+assert t.count(a) == 1
+t = t.replace(
+    a,
+    a
+    + "	cyclemap[26] = pllResult; // diagnosis: attempt, MHz after the first programming, MHz now; glitches are added\n",
+)
+a = "int main()\n"
+assert t.count(a) == 1
+t = t.replace(a, "extern unsigned int systemPllCheck(void);\n\n" + a)
+wr("/dsp1.c", t)
+t = rd("/system.c")
+t += """
 #include <cycle_count.h>
 #define pDAI_IRPTL_H ((volatile unsigned int *)0x2488)
 
@@ -60,5 +80,5 @@ unsigned int systemPllCheck(void) {
 	asm("BIT CLR IRPTL 0x800;"); // P0I: the first framesync shall start the SPORTs, not an old one
 	return attempt * 1000000 + first * 1000 + now;
 }
-'''
-wr('/system.c',t)
+"""
+wr("/system.c", t)

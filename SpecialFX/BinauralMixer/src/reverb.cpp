@@ -24,12 +24,12 @@
 
 #pragma file_attr("prefersMem=internal")
 
-#define LINES				8
-#define LINE_LENGTH			4096	// power of two
-#define ALLPASSES			4
-#define ALLPASS_LENGTH		1024	// power of two
-#define ALLPASS_GAIN		0.6f
-#define HF_TIME_FACTOR		0.4f	// reverb time at the highest frequency compared to the low frequencies
+#define LINES 8
+#define LINE_LENGTH 4096 // power of two
+#define ALLPASSES 4
+#define ALLPASS_LENGTH 1024 // power of two
+#define ALLPASS_GAIN 0.6f
+#define HF_TIME_FACTOR 0.4f // reverb time at the highest frequency compared to the low frequencies
 
 typedef volatile float* sdram_ptr;
 static sdram_ptr const lineMem = (sdram_ptr)SDRAM_AUDIO_START;
@@ -39,14 +39,14 @@ static sdram_ptr const allpassMem = (sdram_ptr)(SDRAM_AUDIO_START + LINES * LINE
 static const int lineDelay[LINES] = {1433, 1637, 1871, 2113, 2411, 2741, 3121, 3557};
 static const int allpassDelay[ALLPASSES] = {149, 211, 359, 563};
 
-static float lineGain[LINES];	// feedback including the 1/sqrt(8) of the matrix
-static float lineDamp[LINES];	// coefficient of the lowpass
+static float lineGain[LINES]; // feedback including the 1/sqrt(8) of the matrix
+static float lineDamp[LINES]; // coefficient of the lowpass
 static float lineState[LINES];
 static float work[LINES][SAMPLES_IN_BUFFER];
 static float hpState;
-static float outputLevel;		// smoothed
+static float outputLevel;  // smoothed
 static float outputTarget;
-static int position;			// next sample to write (all lines)
+static int position;   // next sample to write (all lines)
 
 #pragma optimize_for_space
 void reverbSetParameters(float level, float time) {

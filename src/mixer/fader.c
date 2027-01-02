@@ -5,11 +5,11 @@
 
 /* Keep block-rate smoothing at project defaults; prioritize speed per sample. */
 void faderSmoothGains(float gains[], const float targets[], int channelCount,
-                      float coefficient) {
-    for (int channel = 0; channel < channelCount; channel++) {
-        gains[channel] = gains[channel] +
-            ((targets[channel] - gains[channel]) * coefficient);
-    }
+	float coefficient) {
+	for (int channel = 0; channel < channelCount; channel++) {
+		gains[channel] = gains[channel] +
+			((targets[channel] - gains[channel]) * coefficient);
+	}
 }
 
 #pragma optimize_for_speed

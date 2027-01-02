@@ -4,11 +4,11 @@
 #include "dsp2.h"
 
 #if USE_SPI_TXD_MODE == 0
-	extern float pm spiCommData[3];
+extern float pm spiCommData[3];
 #elif USE_SPI_TXD_MODE == 1
-	extern float pm spiCommData[3];
+extern float pm spiCommData[3];
 #elif USE_SPI_TXD_MODE == 2
-	extern float pm spiCommData[7];
+extern float pm spiCommData[7];
 #endif
 
 // variables and types for SPI-transmitter in Slave-Mode (only USE_SPI_TXD_MODE 0)

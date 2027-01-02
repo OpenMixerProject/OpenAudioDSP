@@ -35,27 +35,27 @@
 
 #pragma file_attr("prefersMem=internal")
 
-#define SOURCES				BINAURAL_SOURCES
-#define UPDATE_BLOCKS		SOURCES										// one source per block
-#define UPDATE_SAMPLES		(UPDATE_BLOCKS * SAMPLES_IN_BUFFER)
-#define UPDATE_SECONDS		((float)UPDATE_SAMPLES / (float)SAMPLERATE_MAX)
+#define SOURCES BINAURAL_SOURCES
+#define UPDATE_BLOCKS SOURCES          // one source per block
+#define UPDATE_SAMPLES (UPDATE_BLOCKS * SAMPLES_IN_BUFFER)
+#define UPDATE_SECONDS ((float)UPDATE_SAMPLES / (float)SAMPLERATE_MAX)
 #ifndef SMOOTHING_SECONDS
-#define SMOOTHING_SECONDS	0.02f										// time constant for new positions
+#define SMOOTHING_SECONDS 0.02f          // time constant for new positions
 #endif
-#define DEG_TO_RAD			(M_PI / 180.0f)
-#define SPEED_OF_SOUND		343.0f
+#define DEG_TO_RAD (M_PI / 180.0f)
+#define SPEED_OF_SOUND 343.0f
 
 // All signal buffers are written twice (at pos and pos + length). So the last samples
 // are always available as a contiguous array without a wrap around.
-#define LINE_LENGTH			64											// input signal for both delays
-#define HISTORY_LENGTH		(HRTF_TAPS + SAMPLES_IN_BUFFER)				// delayed signal = input of the FIR
+#define LINE_LENGTH 64           // input signal for both delays
+#define HISTORY_LENGTH (HRTF_TAPS + SAMPLES_IN_BUFFER)    // delayed signal = input of the FIR
 
 // Fractional delay: windowed sinc with 8 taps and 128 positions between two samples
-#define SINC_TAPS			8
-#define SINC_PHASE_BITS		7
-#define SINC_PHASES			(1 << SINC_PHASE_BITS)
-#define DELAY_FRAC_BITS		20											// delay values: fixed-point 12.20
-#define DELAY_CENTER		20											// delay of both ears for a source in the center
+#define SINC_TAPS 8
+#define SINC_PHASE_BITS 7
+#define SINC_PHASES (1 << SINC_PHASE_BITS)
+#define DELAY_FRAC_BITS 20           // delay values: fixed-point 12.20
+#define DELAY_CENTER 20           // delay of both ears for a source in the center
 
 #if (LINE_LENGTH % SAMPLES_IN_BUFFER) || (HISTORY_LENGTH % SAMPLES_IN_BUFFER)
 #error "the buffer lengths must be a multiple of SAMPLES_IN_BUFFER"
@@ -64,25 +64,25 @@
 typedef struct {
 	// parameters set by SPI
 	float volume;
-	float azimuth;			// radian
-	float elevation;		// radian
-	float distance;			// meter
-	float azimuthStep;		// rotation in radian per update
+	float azimuth;   // radian
+	float elevation;  // radian
+	float distance;   // meter
+	float azimuthStep;  // rotation in radian per update
 	float elevationStep;
 
 	// smoothed position
-	float x, y, z;			// direction: front, left, above (length = 1)
+	float x, y, z;   // direction: front, left, above (length = 1)
 	float smoothDistance;
 
 	// values for the signal processing
 	float gain;
-	float gainStep;			// per sample
-	float send;				// volume of the signal for the room
+	float gainStep;   // per sample
+	float send;    // volume of the signal for the room
 	float sendStep;
 	float airCoeff;
 	float airState;
 	int delay[2];
-	int delayStep[2];		// per sample
+	int delayStep[2];  // per sample
 } sSource;
 
 static sSource sources[SOURCES];
@@ -92,7 +92,7 @@ static float master;
 static float referenceDistance;
 static float rolloff;
 static float airAbsorption;
-static float head[3][3];	// rotation from the room to the head: rows = front, left, above of the head
+static float head[3][3]; // rotation from the room to the head: rows = front, left, above of the head
 static int updateSource;
 static int linePos;
 static int historyPos;
@@ -106,17 +106,17 @@ static float history[SOURCES][2][2 * HISTORY_LENGTH];
 
 #pragma section("seg_binaural_dm")
 #pragma align 2
-static float sum[2][SAMPLES_IN_BUFFER];				// stereo mix
+static float sum[2][SAMPLES_IN_BUFFER];    // stereo mix
 #pragma section("seg_binaural_dm")
 #pragma align 2
-static float room[SAMPLES_IN_BUFFER];				// mono signal for the reverb
+static float room[SAMPLES_IN_BUFFER];    // mono signal for the reverb
 
 #pragma section("seg_binaural_pm")
 #pragma align 2
-static float pm coeffs[SOURCES][2][HRTF_TAPS];			// time-reversed
+static float pm coeffs[SOURCES][2][HRTF_TAPS];   // time-reversed
 #pragma section("seg_binaural_pm")
 #pragma align 2
-static float pm coeffSteps[SOURCES][2][HRTF_TAPS];		// per block
+static float pm coeffSteps[SOURCES][2][HRTF_TAPS];  // per block
 #pragma section("seg_binaural_pm")
 #pragma align 2
 static float pm sincTable[SINC_PHASES][SINC_TAPS];

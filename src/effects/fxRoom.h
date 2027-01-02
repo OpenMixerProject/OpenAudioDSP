@@ -31,18 +31,18 @@
 // Used SDRAM: 41k words of the 458k words per slot
 
 class fxRoom : public fx {
-    public:
-        fxRoom(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
-        ~fxRoom();
-        void rxData(float data[], int len);
-        fxType getType() { return FX_ROOM; };
-        void process();
-    private:
-        roomKernel _kernel;
+  public:
+	fxRoom(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
+	~fxRoom();
+	void rxData(float data[], int len);
+	fxType getType() { return FX_ROOM; };
+	void process();
+  private:
+	roomKernel _kernel;
 
-        float* _extMem;
-        int _extMemSize;
-        int _extMemClearPos;
+	float* _extMem;
+	int _extMemSize;
+	int _extMemClearPos;
 };
 
 #endif /* FXROOM_H_ */

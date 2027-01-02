@@ -5,7 +5,12 @@ void openx32Init(void) {}
 static volatile int in[4] = {0x01000001, 0x01000003, 0x7fffffff, 0x0fffffff};
 int main(void) {
 	for (int i = 0; i < 4; i++) {
-		int n = in[i]; union { float f; unsigned int u; } a, b, c; unsigned int m, d;
+		int n = in[i];
+		union {
+			float f;
+			unsigned int u;
+		} a, b, c;
+		unsigned int m, d;
 		a.f = (float)n;
 		asm volatile("R1 = %1; F0 = FLOAT R1; %0 = R0;" : "=d"(b.u) : "d"(n) : "r0", "r1");
 		asm volatile("R1 = %1; R2 = 0; F0 = FLOAT R1 BY R2; %0 = R0;" : "=d"(c.u) : "d"(n) : "r0", "r1", "r2");

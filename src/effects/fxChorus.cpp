@@ -66,7 +66,7 @@ fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
 
 	// size of the available SDRAM. Will be cleared in startup-process lateron.
-	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemSize = (int)((float*)(_memoryAddress)-_extMem);
 	_extMemClearPos = 0;
 
 	// set internal parameters
@@ -75,7 +75,7 @@ fxChorus::fxChorus(int fxSlot, float* bufIn[], float* bufOut[], int channelMode)
 }
 
 fxChorus::~fxChorus() {
-    // destructor
+	// destructor
 }
 
 // human-friendly parameter-settings, but more expensive for the DSP
@@ -139,53 +139,53 @@ void fxChorus::process() {
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-	    float inL = _bufIn[0][s];
-	    float inR = _bufIn[1][s];
+		float inL = _bufIn[0][s];
+		float inR = _bufIn[1][s];
 
-	    // write sample into delay-line
-	    _delayLineA[_delayLineHeadA] = inL;
-	    _delayLineB[_delayLineHeadB] = inR;
+		// write sample into delay-line
+		_delayLineA[_delayLineHeadA] = inL;
+		_delayLineB[_delayLineHeadB] = inR;
 
-	    // Step 1: get LFO value
-	    float modA = sinf(_lfoPhaseA);
-	    float modB = sinf(_lfoPhaseB);
+		// Step 1: get LFO value
+		float modA = sinf(_lfoPhaseA);
+		float modB = sinf(_lfoPhaseB);
 
-	    // Step 2: calculate delay as float
-	    float delaySamplesA = _delayLineBaseLengthA + (_depthA * modA);
-	    float delaySamplesB = _delayLineBaseLengthB + (_depthB * modB);
+		// Step 2: calculate delay as float
+		float delaySamplesA = _delayLineBaseLengthA + (_depthA * modA);
+		float delaySamplesB = _delayLineBaseLengthB + (_depthB * modB);
 
-	    // Step 3: calculate read-position still as float
-	    float readPosA = (float)_delayLineHeadA - delaySamplesA;
-	    float readPosB = (float)_delayLineHeadB - delaySamplesB;
-	    if (readPosA < 0) readPosA += _delayLineBufferSize;
-	    if (readPosB < 0) readPosB += _delayLineBufferSize;
+		// Step 3: calculate read-position still as float
+		float readPosA = (float)_delayLineHeadA - delaySamplesA;
+		float readPosB = (float)_delayLineHeadB - delaySamplesB;
+		if (readPosA < 0) readPosA += _delayLineBufferSize;
+		if (readPosB < 0) readPosB += _delayLineBufferSize;
 
-	    // Step 4: perform linear interpolation
-	    int idxA1 = (int)readPosA;
-	    int idxA2 = (idxA1 + 1 >= _delayLineBufferSize) ? 0 : idxA1 + 1;
-	    float fracA = readPosA - (float)idxA1; // fractional part (0.0 ... 1.0)
-	    int idxB1 = (int)readPosB;
-	    int idxB2 = (idxB1 + 1 >= _delayLineBufferSize) ? 0 : idxB1 + 1;
-	    float fracB = readPosB - (float)idxB1;
+		// Step 4: perform linear interpolation
+		int idxA1 = (int)readPosA;
+		int idxA2 = (idxA1 + 1 >= _delayLineBufferSize) ? 0 : idxA1 + 1;
+		float fracA = readPosA - (float)idxA1; // fractional part (0.0 ... 1.0)
+		int idxB1 = (int)readPosB;
+		int idxB2 = (idxB1 + 1 >= _delayLineBufferSize) ? 0 : idxB1 + 1;
+		float fracB = readPosB - (float)idxB1;
 
-	    // calculate value between the real samples: Sample1 + frac * (Sample2 - Sample1)
-	    float chorusL = _delayLineA[idxA1] + fracA * (_delayLineA[idxA2] - _delayLineA[idxA1]);
-	    float chorusR = _delayLineB[idxB1] + fracB * (_delayLineB[idxB2] - _delayLineB[idxB1]);
+		// calculate value between the real samples: Sample1 + frac * (Sample2 - Sample1)
+		float chorusL = _delayLineA[idxA1] + fracA * (_delayLineA[idxA2] - _delayLineA[idxA1]);
+		float chorusR = _delayLineB[idxB1] + fracB * (_delayLineB[idxB2] - _delayLineB[idxB1]);
 
-	    // Step 5: Mixing & Output
-	    float dryGain = 1.0f - _mix;
-	    float wetGain = _mix;
-	    _bufOut[0][s] = fclipf((dryGain * inL) + (wetGain * chorusL), 2147483647.0f);
-	    _bufOut[1][s] = fclipf((dryGain * inR) + (wetGain * chorusR), 2147483647.0f);
+		// Step 5: Mixing & Output
+		float dryGain = 1.0f - _mix;
+		float wetGain = _mix;
+		_bufOut[0][s] = fclipf((dryGain * inL) + (wetGain * chorusL), 2147483647.0f);
+		_bufOut[1][s] = fclipf((dryGain * inR) + (wetGain * chorusR), 2147483647.0f);
 
-	    // Step 6: update Pointer & Phase
-	    _delayLineHeadA = (_delayLineHeadA + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadA + 1;
-	    _delayLineHeadB = (_delayLineHeadB + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadB + 1;
+		// Step 6: update Pointer & Phase
+		_delayLineHeadA = (_delayLineHeadA + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadA + 1;
+		_delayLineHeadB = (_delayLineHeadB + 1 >= _delayLineBufferSize) ? 0 : _delayLineHeadB + 1;
 
-	    _lfoPhaseA += _phaseIncA;
-	    if (_lfoPhaseA >= 6.283185307f) _lfoPhaseA -= 6.283185307f;
+		_lfoPhaseA += _phaseIncA;
+		if (_lfoPhaseA >= 6.283185307f) _lfoPhaseA -= 6.283185307f;
 
-	    _lfoPhaseB += _phaseIncB;
-	    if (_lfoPhaseB >= 6.283185307f) _lfoPhaseB -= 6.283185307f;
+		_lfoPhaseB += _phaseIncB;
+		if (_lfoPhaseB >= 6.283185307f) _lfoPhaseB -= 6.283185307f;
 	}
 }

@@ -6,16 +6,16 @@
 #ifndef HRTF_DATA_H_
 #define HRTF_DATA_H_
 
-#define HRTF_TAPS			64
-#define HRTF_RINGS			13		// elevation -90 ... 90 degrees
-#define HRTF_RING_STEP		15.0f	// degrees between two rings
-#define HRTF_DIRECTIONS		210
-#define HRTF_SCALE			5.362297078e-05f
-#define HRTF_HEAD_RADIUS	0.09189f	// meter
+#define HRTF_TAPS 64
+#define HRTF_RINGS 13  // elevation -90 ... 90 degrees
+#define HRTF_RING_STEP 15.0f // degrees between two rings
+#define HRTF_DIRECTIONS 210
+#define HRTF_SCALE 5.362297078e-05f
+#define HRTF_HEAD_RADIUS 0.09189f // meter
 
 typedef struct {
-	int start;	// first direction of the ring in hrtfData
-	int count;	// directions per ring, azimuth 0 = front, counterclockwise
+	int start; // first direction of the ring in hrtfData
+	int count; // directions per ring, azimuth 0 = front, counterclockwise
 } sHrtfRing;
 
 extern const sHrtfRing hrtfRings[HRTF_RINGS];

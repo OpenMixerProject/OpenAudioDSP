@@ -18,7 +18,8 @@ int main() {
 		float ll = 0.0f, rr = 0.0f, lr = 0.0f;
 		for (int b = 0; b < 60; b++) {
 			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-				l[s] = 0.0f; r[s] = 0.0f;
+				l[s] = 0.0f;
+				r[s] = 0.0f;
 				seed = seed * 1664525u + 1013904223u;
 				x[s] = (part < 4) ? (float)(int)seed * (1.0f / 2147483648.0f) : 0.0f; // 40 ms noise
 			}
@@ -26,7 +27,11 @@ int main() {
 			reverbProcess(x, l, r);
 			STOP_CYCLE_COUNT(cycles, start);
 			if (cycles > maximum) maximum = cycles;
-			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) { ll += l[s] * l[s]; rr += r[s] * r[s]; lr += l[s] * r[s]; }
+			for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
+				ll += l[s] * l[s];
+				rr += r[s] * r[s];
+				lr += l[s] * r[s];
+			}
 		}
 		printf("section %d %.6e %.6e %.6e\n", part, ll, rr, lr);
 	}

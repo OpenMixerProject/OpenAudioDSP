@@ -14,11 +14,26 @@ Network: 13 features -> 8 hidden (ReLU) -> 1 (sigmoid)
 Usage:
     python3 trainFeatures.py train.csv [more.csv ...] [--val val.csv] [--out fxDeFeedback_coeffs.h]
 """
+
 import sys
 import argparse
 import numpy as np
 
-FEATURES = ["level", "papr", "pnpr", "phpr", "persist8", "persist32", "slope", "fdev", "jitter", "rise", "growth", "age", "trend"]
+FEATURES = [
+    "level",
+    "papr",
+    "pnpr",
+    "phpr",
+    "persist8",
+    "persist32",
+    "slope",
+    "fdev",
+    "jitter",
+    "rise",
+    "growth",
+    "age",
+    "trend",
+]
 HIDDEN = 8
 
 
@@ -31,7 +46,7 @@ def load(files):
         data.append(d)
         print(f"{fn}: {len(d)} rows, {int(d[:, -1].sum())} positive")
     d = np.concatenate(data)
-    x = d[:, 3:3 + len(FEATURES)]
+    x = d[:, 3 : 3 + len(FEATURES)]
     y = d[:, -1]
     return x, y
 
@@ -70,13 +85,17 @@ def train(x, y, epochs=12, batch=1024, lr=3e-3, seed=1, negWeight=2.0):
         idx = rng.permutation(len(x))
         tot = 0.0
         for i in range(0, len(x), batch):
-            j = idx[i:i + batch]
+            j = idx[i : i + batch]
             z, yy = x[j], y[j]
             wgt = np.where(yy > 0.5, posW, negW).astype(np.float32)
             h, a, logit = forward(p, z)
             pr = 1.0 / (1.0 + np.exp(-np.clip(logit, -30, 30)))
-            tot += float(np.sum(wgt * -(yy * np.log(pr + 1e-7) + (1 - yy) * np.log(1 - pr + 1e-7))))
-            g = wgt * (pr - yy) / len(j)               # dL/dlogit
+            tot += float(
+                np.sum(
+                    wgt * -(yy * np.log(pr + 1e-7) + (1 - yy) * np.log(1 - pr + 1e-7))
+                )
+            )
+            g = wgt * (pr - yy) / len(j)  # dL/dlogit
             gw2 = a.T @ g
             gb2 = g.sum()
             ga = np.outer(g, p[2]) * (h > 0)
@@ -87,8 +106,8 @@ def train(x, y, epochs=12, batch=1024, lr=3e-3, seed=1, negWeight=2.0):
             for k in range(4):
                 m[k] = b1m * m[k] + (1 - b1m) * grads[k]
                 v[k] = b2m * v[k] + (1 - b2m) * grads[k] ** 2
-                mh = m[k] / (1 - b1m ** t)
-                vh = v[k] / (1 - b2m ** t)
+                mh = m[k] / (1 - b1m**t)
+                vh = v[k] / (1 - b2m**t)
                 p[k] = (p[k] - lr * mh / (np.sqrt(vh) + eps)).astype(np.float32)
         print(f"epoch {ep + 1:2d}: weighted loss {tot / len(x):.4f}")
         lr *= 0.8
@@ -103,7 +122,9 @@ def report(name, p, z, y):
         fp = np.sum((pr > th) & (y < 0.5))
         rec = tp / max(y.sum(), 1)
         fpr = fp / max((y < 0.5).sum(), 1)
-        print(f"  threshold {th:.2f}: recall {rec * 100:5.1f} %  false-positive-rate per track-frame {fpr * 100:.3f} %")
+        print(
+            f"  threshold {th:.2f}: recall {rec * 100:5.1f} %  false-positive-rate per track-frame {fpr * 100:.3f} %"
+        )
 
 
 def export(p, mean, std, fn):
@@ -132,7 +153,12 @@ def main():
     ap.add_argument("--val", nargs="*", default=[])
     ap.add_argument("--out", default="fxDeFeedback_coeffs.h")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--negweight", type=float, default=2.0, help="extra weight of negative examples (false triggers)")
+    ap.add_argument(
+        "--negweight",
+        type=float,
+        default=2.0,
+        help="extra weight of negative examples (false triggers)",
+    )
     a = ap.parse_args()
 
     x, y = load(a.csv)

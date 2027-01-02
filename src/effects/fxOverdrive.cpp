@@ -50,9 +50,9 @@
 
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 
-#define FX_OD_DCBLOCK_COEF		0.999f		// DC-blocker after the clipper (approx. 7.6Hz @ 48kHz)
-#define FX_OD_ADAA_EPS			1.0e-3f		// below this input-step the ADAA uses the curve itself (prevents 0/0)
-#define FX_OD_KNEE_MIN			0.05f		// smallest knee-width (Q -> -inf, nearly hard-clip)
+#define FX_OD_DCBLOCK_COEF 0.999f  // DC-blocker after the clipper (approx. 7.6Hz @ 48kHz)
+#define FX_OD_ADAA_EPS 1.0e-3f  // below this input-step the ADAA uses the curve itself (prevents 0/0)
+#define FX_OD_KNEE_MIN 0.05f  // smallest knee-width (Q -> -inf, nearly hard-clip)
 
 fxOverdrive::fxOverdrive(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -80,7 +80,7 @@ fxOverdrive::fxOverdrive(int fxSlot, float* bufIn[], float* bufOut[], int channe
 
 	// set default effect parameters (calculated only once here)
 	//            preGain  Q      bias  tight    inLPF     tone     level  mix
-	setParameters(10.0f, -0.2f,  0.2f,  300.0f, 10000.0f, 6000.0f, -6.0f, 1.0f);
+	setParameters(10.0f, -0.2f, 0.2f, 300.0f, 10000.0f, 6000.0f, -6.0f, 1.0f);
 
 	// start without ramps
 	_preGainApplied = _preGain;
@@ -98,7 +98,7 @@ fxOverdrive::~fxOverdrive() {
 // precalculates the soft-knee-curve from Q (same direction as before: smaller Q = harder knee)
 void fxOverdrive::setShape(float Q) {
 	float k = 1.0f - Q;
-	float w = (k > 1.0f) ? (1.0f / k) : 1.0f;		// Q >= 0 -> softest curve
+	float w = (k > 1.0f) ? (1.0f / k) : 1.0f;  // Q >= 0 -> softest curve
 	if (w < FX_OD_KNEE_MIN) w = FX_OD_KNEE_MIN;
 
 	_kneeA = 1.0f - w;
@@ -117,10 +117,10 @@ inline float fxOverdrive::shape(float x) {
 	float y;
 	if (ax <= _kneeA) {
 		y = ax;
-	}else if (ax < _kneeB) {
+	} else if (ax < _kneeB) {
 		float d = ax - _kneeA;
 		y = ax - (d * d * _kneeInv4w);
-	}else{
+	} else {
 		y = 1.0f;
 	}
 	return (x < 0.0f) ? -y : y;
@@ -131,10 +131,10 @@ inline float fxOverdrive::shapeAntiderivative(float x) {
 	float ax = fabsf(x);
 	if (ax <= _kneeA) {
 		return 0.5f * ax * ax;
-	}else if (ax < _kneeB) {
+	} else if (ax < _kneeB) {
 		float d = ax - _kneeA;
 		return (0.5f * ax * ax) - (d * d * d * _kneeInv12w);
-	}else{
+	} else {
 		return _kneeFB + (ax - _kneeB);
 	}
 }
@@ -234,13 +234,13 @@ void fxOverdrive::process() {
 			float F = shapeAntiderivative(x);
 			float dx = x - x1;
 			if ((x >= kneeB) && (x1 >= kneeB)) {
-				y = 1.0f;									// both in positive saturation
-			}else if ((x <= -kneeB) && (x1 <= -kneeB)) {
-				y = -1.0f;									// both in negative saturation
-			}else if (fabsf(dx) > FX_OD_ADAA_EPS) {
+				y = 1.0f;         // both in positive saturation
+			} else if ((x <= -kneeB) && (x1 <= -kneeB)) {
+				y = -1.0f;         // both in negative saturation
+			} else if (fabsf(dx) > FX_OD_ADAA_EPS) {
 				y = (F - F1) / dx;
-			}else{
-				y = shape(0.5f * (x + x1));					// ill-conditioned: use the curve itself
+			} else {
+				y = shape(0.5f * (x + x1));     // ill-conditioned: use the curve itself
 			}
 			x1 = x;
 			F1 = F;

@@ -54,13 +54,11 @@ static float vuPeaks[VU_METERS + 1];
 // Gain reduction of all gates and compressors: 8 bit per value (255 = no reduction), four values per word.
 // Order: gates 1-32, compressors 1-32, bus compressors (mix bus 1-16, matrix 1-6, main left, right, sub)
 // Only one word is updated per block to save cycles. So every value is updated each 23 blocks (4 ms).
-static inline unsigned int gainToByte(float gain)
-{
+static inline unsigned int gainToByte(float gain) {
 	return (unsigned int)(gain * 255.0f) & 0xFF;
 }
 
-static float gainMeterValue(int index)
-{
+static float gainMeterValue(int index) {
 	if (index < MAX_CHAN_FULLFEATURED) {
 		return dynamicsGetGain(dsp.gate, index);
 	}
@@ -75,8 +73,7 @@ static float gainMeterValue(int index)
 	return 1.0f;
 }
 
-static void updateGainMeters(void)
-{
+static void updateGainMeters(void) {
 	static int word = 0;
 	unsigned int value = 0;
 	for (int i = 3; i >= 0; i--) {

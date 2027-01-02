@@ -82,40 +82,36 @@
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 #pragma optimize_for_space // everything except process() runs only at startup or on parameter-changes
 
-#define FX_GA_PRE_BIAS			0.1f		// small asymmetry of the preamp-tube
-#define FX_GA_PRE_KNEE			1.0f		// softest curve for the preamp-tube
-#define FX_GA_BAND_KNEE			0.7f		// curve of the BUZZ/PUNCH/CRUNCH-clippers
-#define FX_GA_BAND_SUM			0.5f		// scaling of the sum of the three bands
-#define FX_GA_DCBLOCK_COEF		0.999f		// DC-blocker (approx. 7.6Hz @ 48kHz)
-#define FX_GA_ADAA_EPS			1.0e-3f		// below this input-step the ADAA uses the curve itself (prevents 0/0)
-#define FX_GA_KNEE_MIN			0.05f
+#define FX_GA_PRE_BIAS 0.1f  // small asymmetry of the preamp-tube
+#define FX_GA_PRE_KNEE 1.0f  // softest curve for the preamp-tube
+#define FX_GA_BAND_KNEE 0.7f  // curve of the BUZZ/PUNCH/CRUNCH-clippers
+#define FX_GA_BAND_SUM 0.5f  // scaling of the sum of the three bands
+#define FX_GA_DCBLOCK_COEF 0.999f  // DC-blocker (approx. 7.6Hz @ 48kHz)
+#define FX_GA_ADAA_EPS 1.0e-3f  // below this input-step the ADAA uses the curve itself (prevents 0/0)
+#define FX_GA_KNEE_MIN 0.05f
 
 // default-parameters @ 48kHz, generated with setParameters(2, 5, 5, 5, 5, 4, 5, 5, 5, 3, 5, true):
 // PREAMP 5, BUZZ 5, PUNCH 5, CRUNCH 5, DRIVE 4, LEVEL 5, LOW 5, HIGH 5, EVEN 3, ODD 5, CABINET on
 static const float fxGaDefaultGains[FX_GA_LEN_GAINS] = {
 	FX_GA_MSG_GAINS, 2,
-	3.98107195f, 1.0f, 1.0f, 1.0f, 1.51356137f, 1.0f, 0.119999997f, 0.549999952f, 1.0f
-};
+	3.98107195f, 1.0f, 1.0f, 1.0f, 1.51356137f, 1.0f, 0.119999997f, 0.549999952f, 1.0f};
 static const float fxGaDefaultPreamp[FX_GA_LEN_PREAMP_COEFFS] = {
 	FX_GA_MSG_PREAMP_COEFFS, 2,
 	0.992622495f, -1.98524499f, 0.992622495f, 1.98519051f, -0.985299408f,
 	0.000261652662f, 0.000523305323f, 0.000261652662f, 1.95372748f, -0.954774201f,
 	0.0774527267f, 0.0f, -0.0774527267f, 1.83230531f, -0.845094562f,
-	0.79317981f, -1.58635962f, 0.79317981f, 1.54311824f, -0.629601002f
-};
+	0.79317981f, -1.58635962f, 0.79317981f, 1.54311824f, -0.629601002f};
 static const float fxGaDefaultEq[FX_GA_LEN_EQ_COEFFS] = {
 	FX_GA_MSG_EQ_COEFFS, 2,
 	1.0f, -1.97778654f, 0.978030562f, 1.97778654f, -0.978030562f,
-	1.0f, -1.41898251f, 0.553269863f, 1.41898251f, -0.553269863f
-};
+	1.0f, -1.41898251f, 0.553269863f, 1.41898251f, -0.553269863f};
 static const float fxGaDefaultCab[FX_GA_LEN_CAB_COEFFS] = {
 	FX_GA_MSG_CAB_COEFFS, 2,
 	0.996011257f, -1.99202251f, 0.996011257f, 1.99196088f, -0.992084146f,
 	0.987671554f, -1.93053746f, 0.945515215f, 1.93053746f, -0.933186769f,
 	1.04376686f, -1.78729367f, 0.806575716f, 1.78729367f, -0.850342572f,
 	0.0584181957f, 0.116836391f, 0.0584181957f, 1.3520565f, -0.585729361f,
-	0.0824517682f, 0.164903536f, 0.0824517682f, 0.954212427f, -0.28401947f
-};
+	0.0824517682f, 0.164903536f, 0.0824517682f, 0.954212427f, -0.28401947f};
 
 fxGuitarAmp::fxGuitarAmp(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -172,7 +168,7 @@ void fxGuitarAmp::setKnee(sGaKnee* k, float w) {
 // human-friendly parameter-settings (knobs 0..10), but more expensive for the DSP.
 // This is the reference for the calculation in x32ctrl.
 void fxGuitarAmp::setParameters(int channel, float preamp, float buzz, float punch, float crunch, float drive, float level,
-                                float low, float high, float even, float odd, bool cabinet) {
+	float low, float high, float even, float odd, bool cabinet) {
 	float fs = _sampleRate;
 	float msg[FX_GA_LEN_CAB_COEFFS];
 
@@ -191,23 +187,23 @@ void fxGuitarAmp::setParameters(int channel, float preamp, float buzz, float pun
 	rxData(msg, FX_GA_LEN_GAINS);
 
 	msg[0] = FX_GA_MSG_PREAMP_COEFFS;
-	helperFcn_calcBiquadCoeffs(7,   80.0f, 0.7071f, 0.0f, &msg[2],  fs); // input-highpass
-	helperFcn_calcBiquadCoeffs(6,  250.0f, 0.7071f, 0.0f, &msg[7],  fs); // BUZZ-lowpass
-	helperFcn_calcBiquadCoeffs(4,  900.0f, 0.7f,    0.0f, &msg[12], fs); // PUNCH-bandpass
+	helperFcn_calcBiquadCoeffs(7, 80.0f, 0.7071f, 0.0f, &msg[2], fs); // input-highpass
+	helperFcn_calcBiquadCoeffs(6, 250.0f, 0.7071f, 0.0f, &msg[7], fs); // BUZZ-lowpass
+	helperFcn_calcBiquadCoeffs(4, 900.0f, 0.7f, 0.0f, &msg[12], fs); // PUNCH-bandpass
 	helperFcn_calcBiquadCoeffs(7, 2500.0f, 0.7071f, 0.0f, &msg[17], fs); // CRUNCH-highpass
 	rxData(msg, FX_GA_LEN_PREAMP_COEFFS);
 
 	msg[0] = FX_GA_MSG_EQ_COEFFS;
-	helperFcn_calcBiquadCoeffs(2,  120.0f, 0.7071f, 2.4f * (low - 5.0f),  &msg[2], fs); // LOW-shelf
+	helperFcn_calcBiquadCoeffs(2, 120.0f, 0.7071f, 2.4f * (low - 5.0f), &msg[2], fs); // LOW-shelf
 	helperFcn_calcBiquadCoeffs(3, 3200.0f, 0.7071f, 2.4f * (high - 5.0f), &msg[7], fs); // HIGH-shelf
 	rxData(msg, FX_GA_LEN_EQ_COEFFS);
 
 	msg[0] = FX_GA_MSG_CAB_COEFFS;
-	helperFcn_calcBiquadCoeffs(7,   85.0f, 1.4f,  0.0f, &msg[2],  fs); // low-resonance
-	helperFcn_calcBiquadCoeffs(1,  400.0f, 1.2f, -4.0f, &msg[7],  fs); // "boxy"-dip
-	helperFcn_calcBiquadCoeffs(1, 2000.0f, 1.6f,  4.0f, &msg[12], fs); // speaker-presence
-	helperFcn_calcBiquadCoeffs(6, 4200.0f, 1.0f,  0.0f, &msg[17], fs); // roll-off
-	helperFcn_calcBiquadCoeffs(6, 5600.0f, 0.6f,  0.0f, &msg[22], fs); // roll-off
+	helperFcn_calcBiquadCoeffs(7, 85.0f, 1.4f, 0.0f, &msg[2], fs); // low-resonance
+	helperFcn_calcBiquadCoeffs(1, 400.0f, 1.2f, -4.0f, &msg[7], fs); // "boxy"-dip
+	helperFcn_calcBiquadCoeffs(1, 2000.0f, 1.6f, 4.0f, &msg[12], fs); // speaker-presence
+	helperFcn_calcBiquadCoeffs(6, 4200.0f, 1.0f, 0.0f, &msg[17], fs); // roll-off
+	helperFcn_calcBiquadCoeffs(6, 5600.0f, 0.6f, 0.0f, &msg[22], fs); // roll-off
 	rxData(msg, FX_GA_LEN_CAB_COEFFS);
 }
 #endif
@@ -313,10 +309,10 @@ static inline float gaShape(float x, const sGaKnee* k) {
 	float y;
 	if (ax <= k->a) {
 		y = ax;
-	}else if (ax < k->b) {
+	} else if (ax < k->b) {
 		float d = ax - k->a;
 		y = ax - (d * d * k->inv4w);
-	}else{
+	} else {
 		y = 1.0f;
 	}
 	return (x < 0.0f) ? -y : y;
@@ -327,10 +323,10 @@ static inline float gaShapeAD(float x, const sGaKnee* k) {
 	float ax = fabsf(x);
 	if (ax <= k->a) {
 		return 0.5f * ax * ax;
-	}else if (ax < k->b) {
+	} else if (ax < k->b) {
 		float d = ax - k->a;
 		return (0.5f * ax * ax) - (d * d * d * k->inv12w);
-	}else{
+	} else {
 		return k->FB + (ax - k->b);
 	}
 }
@@ -350,13 +346,13 @@ static void gaClip(float* buf, float bias, float biasStep, float* lastX, const s
 		float F = gaShapeAD(x, k);
 		float dx = x - x1;
 		if ((x >= k->b) && (x1 >= k->b)) {
-			y = 1.0f;									// both in positive saturation
-		}else if ((x <= -k->b) && (x1 <= -k->b)) {
-			y = -1.0f;									// both in negative saturation
-		}else if (fabsf(dx) > FX_GA_ADAA_EPS) {
+			y = 1.0f;         // both in positive saturation
+		} else if ((x <= -k->b) && (x1 <= -k->b)) {
+			y = -1.0f;         // both in negative saturation
+		} else if (fabsf(dx) > FX_GA_ADAA_EPS) {
 			y = (F - F1) / dx;
-		}else{
-			y = gaShape(0.5f * (x + x1), k);			// ill-conditioned: use the curve itself
+		} else {
+			y = gaShape(0.5f * (x + x1), k);   // ill-conditioned: use the curve itself
 		}
 		x1 = x;
 		F1 = F;

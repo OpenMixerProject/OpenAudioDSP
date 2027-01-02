@@ -56,7 +56,7 @@ fxDelay::fxDelay(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) :
 	_memoryAddress += (_delayLineBufferSize * sizeof(float));
 
 	// size of the available SDRAM. Will be cleared in startup-process lateron.
-	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemSize = (int)((float*)(_memoryAddress)-_extMem);
 	_extMemClearPos = 0;
 
 	// set internal parameters
@@ -64,7 +64,7 @@ fxDelay::fxDelay(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) :
 }
 
 fxDelay::~fxDelay() {
-    // destructor
+	// destructor
 }
 
 // human-friendly parameter-settings, but more expensive for the DSP
@@ -112,7 +112,7 @@ void fxDelay::process() {
 
 	#pragma loop_count(SAMPLES_IN_BUFFER)
 	for (int s = 0; s < SAMPLES_IN_BUFFER; s++) {
-	    // Step 1: read sample from delayLine
+		// Step 1: read sample from delayLine
 		tail = _delayLineHead - _delayLineTailOffsetL;
 		while (tail < 0) {
 			tail += _delayLineBufferSize;
@@ -126,14 +126,12 @@ void fxDelay::process() {
 		delayedSampleR = _delayLineR[tail];
 
 
-
 		// Step 2: output data
-	    _bufOut[0][s] = delayedSampleL;
-	    _bufOut[1][s] = delayedSampleR;
+		_bufOut[0][s] = delayedSampleL;
+		_bufOut[1][s] = delayedSampleR;
 
 
-
-	    // Step 3: write sample back to delayLine with decayed feedback
+		// Step 3: write sample back to delayLine with decayed feedback
 		_delayLineL[_delayLineHead] = _bufIn[0][s] + _delayLineL[_delayLineHead] * 0.3f; // _feedbackDecayGain = powf(10, _dbPerCycle * 0.05f); // decay = 10^(dBperCycle/20)  ->  -1.5dB/cycle = x0.85
 		_delayLineR[_delayLineHead] = _bufIn[1][s] + _delayLineR[_delayLineHead] * 0.3f; // _feedbackDecayGain = powf(10, _dbPerCycle * 0.05f); // decay = 10^(dBperCycle/20)  ->  -1.5dB/cycle = x0.85
 		_delayLineHead++;

@@ -86,7 +86,7 @@ fxDynamicEQ::fxDynamicEQ(int fxSlot, float* bufIn[], float* bufOut[], int channe
 }
 
 fxDynamicEQ::~fxDynamicEQ() {
-    // destructor
+	// destructor
 }
 
 // human-friendly parameter-settings, but more expensive for the DSP
@@ -96,7 +96,7 @@ void fxDynamicEQ::setParameters(int band, int type, float frequency, float stati
 	_deq[band].type = type;
 
 	// set control-type
-	switch(type) {
+	switch (type) {
 		case 1: // Peak-Filter
 			// here the control-filter has to be a band-pass
 			_deq[band].typeCtrl = 4;
@@ -113,20 +113,20 @@ void fxDynamicEQ::setParameters(int band, int type, float frequency, float stati
 
 	_deq[band].frequency = frequency;
 	_deq[band].staticGain = staticGain;
-    _deq[band].maxDynamicGain = maxDynamicGain;
+	_deq[band].maxDynamicGain = maxDynamicGain;
 	_deq[band].Q = Q;
-    _deq[band].threshold = threshold;
-    _deq[band].ratio = (ratio < 1.0f) ? 1.0f : ratio; // prevent division by zero and inverted behaviour
+	_deq[band].threshold = threshold;
+	_deq[band].ratio = (ratio < 1.0f) ? 1.0f : ratio; // prevent division by zero and inverted behaviour
 
-    // attack and release are performed only every "SAMPLES_IN_BUFFER"-samples
-    // so we have to calculate the real samplerate which is
+	// attack and release are performed only every "SAMPLES_IN_BUFFER"-samples
+	// so we have to calculate the real samplerate which is
 	// so the calling-interval is SAMPLERATE / SAMPLES_IN_BUFFER
 	// 48000Hz / 16 = 3 kHz -> every 333 microseconds
-    float fs = (dsp.samplerate/(float)SAMPLES_IN_BUFFER);
-    if (attack < 0.1f) attack = 0.1f;   // prevent division by zero
-    if (release < 0.1f) release = 0.1f;
-    _deq[band].attack = 1.0f - expf(-1000.0f / (fs * attack)); // convert ms to coeff
-    _deq[band].release = 1.0f - expf(-1000.0f / (fs * release)); // convert ms to coeff
+	float fs = (dsp.samplerate / (float)SAMPLES_IN_BUFFER);
+	if (attack < 0.1f) attack = 0.1f;   // prevent division by zero
+	if (release < 0.1f) release = 0.1f;
+	_deq[band].attack = 1.0f - expf(-1000.0f / (fs * attack)); // convert ms to coeff
+	_deq[band].release = 1.0f - expf(-1000.0f / (fs * release)); // convert ms to coeff
 
 	// update the biquad-coefficients for the control-signal
 	helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, _deq[band].Q, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate);
@@ -146,12 +146,12 @@ void fxDynamicEQ::rxData(float data[], int len) {
 	_deq[band].typeCtrl = (int)data[2];
 	_deq[band].frequency = data[3];
 	_deq[band].staticGain = data[4];
-    _deq[band].maxDynamicGain = data[5];
+	_deq[band].maxDynamicGain = data[5];
 	_deq[band].Q = data[6];
-    _deq[band].threshold = data[7];
-    _deq[band].ratio = (data[8] < 1.0f) ? 1.0f : data[8];
-    _deq[band].attack = data[9];
-    _deq[band].release = data[10];
+	_deq[band].threshold = data[7];
+	_deq[band].ratio = (data[8] < 1.0f) ? 1.0f : data[8];
+	_deq[band].attack = data[9];
+	_deq[band].release = data[10];
 
 	// update the biquad-coefficients for the control-signal
 	helperFcn_calcBiquadCoeffs(_deq[band].typeCtrl, _deq[band].frequency, _deq[band].Q, 1.0f, &_deq[band].biquadCoeffsCtrl[0], dsp.samplerate);
@@ -217,7 +217,7 @@ void fxDynamicEQ::process() {
 				if (targetGainDb < deq->maxDynamicGain) {
 					targetGainDb = deq->maxDynamicGain; // limit to maximum allowed negative dynamic gain
 				}
-			}else{
+			} else {
 				// boost-mode / expander-mode
 				targetGainDb = delta_dB;
 				if (targetGainDb > deq->maxDynamicGain) {
@@ -231,12 +231,12 @@ void fxDynamicEQ::process() {
 		int isAttack;
 		if (deq->maxDynamicGain < 0.0f) {
 			isAttack = (targetGainDb < deq->envelope);
-		}else{
+		} else {
 			isAttack = (targetGainDb > deq->envelope);
 		}
 		if (isAttack) {
 			deq->envelope += deq->attack * (targetGainDb - deq->envelope);
-		}else{
+		} else {
 			deq->envelope += deq->release * (targetGainDb - deq->envelope);
 		}
 
@@ -254,16 +254,16 @@ void fxDynamicEQ::process() {
 	// so it has to be filled again in every call
 	// ==============================================================
 	#if FX_DYNAMICEQ_BANDS == 1
-		memcpy(&peqCoeffs[0], &_deq[0].biquadCoeffsMain[0], 5 * sizeof(float));
+	memcpy(&peqCoeffs[0], &_deq[0].biquadCoeffsMain[0], 5 * sizeof(float));
 	#elif (FX_DYNAMICEQ_BANDS == 2) || (FX_DYNAMICEQ_BANDS == 3)
-		// first two sections are interleaved for SIMD
-		for (int i = 0; i < 5; i++) {
-			peqCoeffs[i * 2] = _deq[0].biquadCoeffsMain[i];
-			peqCoeffs[(i * 2) + 1] = _deq[1].biquadCoeffsMain[i];
-		}
+	// first two sections are interleaved for SIMD
+	for (int i = 0; i < 5; i++) {
+		peqCoeffs[i * 2] = _deq[0].biquadCoeffsMain[i];
+		peqCoeffs[(i * 2) + 1] = _deq[1].biquadCoeffsMain[i];
+	}
 		#if FX_DYNAMICEQ_BANDS == 3
-			// last element is not interleaved
-			memcpy(&peqCoeffs[10], &_deq[2].biquadCoeffsMain[0], 5 * sizeof(float));
+	// last element is not interleaved
+	memcpy(&peqCoeffs[10], &_deq[2].biquadCoeffsMain[0], 5 * sizeof(float));
 		#endif
 	#else
 		#error "FX_DYNAMICEQ_BANDS must be 1, 2 or 3"

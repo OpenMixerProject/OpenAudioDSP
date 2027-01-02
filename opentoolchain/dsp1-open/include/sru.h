@@ -5,7 +5,7 @@
 #define SRU(out, in) SRU_1_(SRU_IN_##in, out)
 #define SRU_1_(...) SRU_2_(__VA_ARGS__)
 #define SRU_2_(reg, shift, width, group, out) \
-    (*(volatile unsigned *)(reg) = (*(volatile unsigned *)(reg) & ~(((1u << (width)) - 1u) << (shift))) | ((unsigned)SRU_##group##_##out << (shift)))
+	(*(volatile unsigned*)(reg) = (*(volatile unsigned*)(reg) & ~(((1u << (width)) - 1u) << (shift))) | ((unsigned)SRU_##group##_##out << (shift)))
 #define SRU_IN_SPORT0_CLK_I 0x2430, 0, 5, A
 #define SRU_IN_SPORT0_FS_I 0x2450, 0, 5, C
 #define SRU_IN_SPORT1_CLK_I 0x2430, 5, 5, A

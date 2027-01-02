@@ -34,9 +34,9 @@ int main() {
 	for (int i = 0; i < BINAURAL_SOURCES; i++) {
 		float az = positions[i][0] * DEG, el = positions[i][1] * DEG;
 		float x = cosf(el) * cosf(az), y = cosf(el) * sinf(az), z = sinf(el);
-		float y1 = y * cosf(roll) - z * sinf(roll), z1 = y * sinf(roll) + z * cosf(roll);	// the left ear moves up
-		float x2 = x * cosf(pitch) - z1 * sinf(pitch), z2 = x * sinf(pitch) + z1 * cosf(pitch);	// the nose moves up
-		float x3 = x2 * cosf(yaw) - y1 * sinf(yaw), y3 = x2 * sinf(yaw) + y1 * cosf(yaw);	// the nose moves to the left
+		float y1 = y * cosf(roll) - z * sinf(roll), z1 = y * sinf(roll) + z * cosf(roll); // the left ear moves up
+		float x2 = x * cosf(pitch) - z1 * sinf(pitch), z2 = x * sinf(pitch) + z1 * cosf(pitch); // the nose moves up
+		float x3 = x2 * cosf(yaw) - y1 * sinf(yaw), y3 = x2 * sinf(yaw) + y1 * cosf(yaw); // the nose moves to the left
 		simCommand('p', i, 3, 0.0f, 0.0f, 5.0f);
 		simCommand('a', i, 1, atan2f(y3, x3) / DEG);
 		simCommand('e', i, 1, asinf(z2 > 1.0f ? 1.0f : (z2 < -1.0f ? -1.0f : z2)) / DEG);

@@ -28,10 +28,10 @@
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 #pragma optimize_for_space
 
-#define ROOM_SMOOTHING		0.05f	// per block: time-constant 3.3ms
-#define ROOM_EARLY_LOWPASS	0.6f	// 1 - exp(-2 * pi * 7kHz / 48kHz): absorption of walls and air
-#define ROOM_LATE_IN		0.5f	// every input feeds 4 lines
-#define ROOM_LATE_OUT		0.5f	// late has about the energy of the input at the default-settings
+#define ROOM_SMOOTHING 0.05f // per block: time-constant 3.3ms
+#define ROOM_EARLY_LOWPASS 0.6f // 1 - exp(-2 * pi * 7kHz / 48kHz): absorption of walls and air
+#define ROOM_LATE_IN 0.5f // every input feeds 4 lines
+#define ROOM_LATE_OUT 0.5f // late has about the energy of the input at the default-settings
 
 static const int roomAllpassDelay[2][2] = {{467, 229}, {419, 263}}; // 4.8 ... 9.7ms, different for left and right
 static const int roomLineDelay[ROOM_LINES] = {887, 1013, 1151, 1303, 1483, 1669, 1873, 2111}; // at size 1.0
@@ -41,8 +41,7 @@ static const int roomLineDelay[ROOM_LINES] = {887, 1013, 1151, 1303, 1483, 1669,
 static const float roomLineIn[ROOM_LINES] = {ROOM_LATE_IN, ROOM_LATE_IN, -ROOM_LATE_IN, ROOM_LATE_IN, ROOM_LATE_IN, -ROOM_LATE_IN, -ROOM_LATE_IN, -ROOM_LATE_IN};
 static const float roomLineOut[2][ROOM_LINES] = {
 	{ROOM_LATE_OUT, ROOM_LATE_OUT, ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT, ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT},
-	{ROOM_LATE_OUT, -ROOM_LATE_OUT, ROOM_LATE_OUT, ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT, ROOM_LATE_OUT}
-};
+	{ROOM_LATE_OUT, -ROOM_LATE_OUT, ROOM_LATE_OUT, ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT, -ROOM_LATE_OUT, ROOM_LATE_OUT}};
 
 void roomKernel::initLine(sRoomLine* line, int delayMax) {
 	line->memory = _memory;
@@ -89,11 +88,11 @@ void roomKernel::setParameters(const float data[]) {
 		if (i == ROOM_P_SIZE) {
 			min = ROOM_SIZE_MIN;
 			max = ROOM_SIZE_MAX;
-		}else if (i == ROOM_P_PREDELAY) {
+		} else if (i == ROOM_P_PREDELAY) {
 			max = ROOM_PREDELAY_MAX;
-		}else if (i == ROOM_P_DIFFUSION) {
+		} else if (i == ROOM_P_DIFFUSION) {
 			max = ROOM_DIFFUSION_MAX;
-		}else if (i >= ROOM_P_GAIN_LOW) {
+		} else if (i >= ROOM_P_GAIN_LOW) {
 			max = ROOM_GAIN_MAX;
 		}
 
@@ -168,7 +167,7 @@ void roomKernel::process(const float* inL, const float* inR, float* outL, float*
 	}
 	if (newDelays) {
 		_fade--;
-	}else if (_fade < ROOM_FADE_BLOCKS) {
+	} else if (_fade < ROOM_FADE_BLOCKS) {
 		_fade++;
 	}
 

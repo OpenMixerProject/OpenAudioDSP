@@ -5,10 +5,10 @@
 
 // state of a FFT that is distributed over many audio-blocks
 typedef struct {
-	int size;		// number of complex values (power of two)
-	int half;		// current stage: distance of the butterfly-inputs
-	int j;			// current twiddle-factor
-	int g;			// current group
+	int size;  // number of complex values (power of two)
+	int half;  // current stage: distance of the butterfly-inputs
+	int j;   // current twiddle-factor
+	int g;   // current group
 } sFft;
 
 void fftStart(sFft* fft, int size);

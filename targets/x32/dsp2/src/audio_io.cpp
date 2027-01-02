@@ -25,7 +25,7 @@ void audioIoInit(void) {
 			audioRx_tcb[i_tcb][i_buf][1] = BUFFER_SIZE;
 			audioRx_tcb[i_tcb][i_buf][2] = 1;
 			audioRx_tcb[i_tcb][i_buf][3] = (int)&audioRxBuf[(BUFFER_COUNT * BUFFER_SIZE * i_tcb) + (BUFFER_SIZE * i_buf)];
-			
+
 			audioTx_tcb[i_tcb][i_buf][0] = ((int)&audioTx_tcb[i_tcb][nextBuffer][0] + 3);
 			audioTx_tcb[i_tcb][i_buf][1] = BUFFER_SIZE;
 			audioTx_tcb[i_tcb][i_buf][2] = 1;
@@ -37,7 +37,7 @@ void audioIoInit(void) {
 		audioRx_tcb[TDM_INPUTS][i_buf][1] = BUFFER_SIZE_I2S;
 		audioRx_tcb[TDM_INPUTS][i_buf][2] = 1;
 		audioRx_tcb[TDM_INPUTS][i_buf][3] = (int)&audioLinuxRxBuf[BUFFER_SIZE_I2S * i_buf];
-		
+
 		audioTx_tcb[TDM_INPUTS][i_buf][0] = ((int)&audioTx_tcb[TDM_INPUTS][nextBuffer][0] + 3);
 		audioTx_tcb[TDM_INPUTS][i_buf][1] = BUFFER_SIZE_I2S;
 		audioTx_tcb[TDM_INPUTS][i_buf][2] = 1;
@@ -69,7 +69,7 @@ void audioSpdifTxXlrISR(uint32_t iid, void* handlerarg) {
 	if (spdifLeftChannel) {
 		*pTXSP6A = ((int32_t)audioBuffer[TAP_INPUT][DSP_BUF_IDX_SPDIF_LEFT][spdifSamplePointer]) & 0xFFFFFF00;
 		spdifLeftChannel = false;
-	}else{
+	} else {
 		*pTXSP6A = ((int32_t)audioBuffer[TAP_INPUT][DSP_BUF_IDX_SPDIF_RIGHT][spdifSamplePointer]) & 0xFFFFFF00;
 		spdifLeftChannel = true;
 		spdifSamplePointer++;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Build WING with CCES 2.12.1, without invoking or modifying a console."""
+
 import argparse
 import hashlib
 import json
@@ -25,12 +26,27 @@ INCLUDES = ("targets/wing",)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     tool = parser.add_mutually_exclusive_group()
-    tool.add_argument("--gateway", default=os.environ.get("CCES", str(Path.home() / ".local/bin/cces")))
-    tool.add_argument("--cces-bin", type=Path, help="directory containing native CCES executables")
+    tool.add_argument(
+        "--gateway",
+        default=os.environ.get("CCES", str(Path.home() / ".local/bin/cces")),
+    )
+    tool.add_argument(
+        "--cces-bin", type=Path, help="directory containing native CCES executables"
+    )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--dxe-only", action="store_true", help="compile/link the four ADSP-21489 DXEs only")
-    mode.add_argument("--sim", action="store_true", help="run audio-only vectors on the gateway's ADSP-21371 simulator")
-    parser.add_argument("--out", type=Path, help="new output directory (default: build or build-dxe)")
+    mode.add_argument(
+        "--dxe-only",
+        action="store_true",
+        help="compile/link the four ADSP-21489 DXEs only",
+    )
+    mode.add_argument(
+        "--sim",
+        action="store_true",
+        help="run audio-only vectors on the gateway's ADSP-21371 simulator",
+    )
+    parser.add_argument(
+        "--out", type=Path, help="new output directory (default: build or build-dxe)"
+    )
     args = parser.parse_args()
     remote = args.cces_bin is None
     if args.sim and not remote:
@@ -46,7 +62,11 @@ def main():
     entry = ["targets/wing/audio_test.cpp" if args.sim else "targets/wing/sport.c"]
     elfloader = not args.sim and not args.dxe_only
     headers = [WING / name for name in ("profile.h", "audio.h")]
-    paths = [ROOT / f for f in [*COMMON, *entry]] + headers + [Path(__file__).resolve(), BOARD_PROFILE]
+    paths = (
+        [ROOT / f for f in [*COMMON, *entry]]
+        + headers
+        + [Path(__file__).resolve(), BOARD_PROFILE]
+    )
     inputs = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in paths}
     profile_bytes = inputs[BOARD_PROFILE.relative_to(ROOT).as_posix()]
     profile = json.loads(profile_bytes)["profile"]
@@ -64,7 +84,9 @@ def main():
             if remote:
                 command = [args.gateway, *line]
             else:
-                executable = (args.cces_bin / (verb + (".exe" if os.name == "nt" else ""))).resolve()
+                executable = (
+                    args.cces_bin / (verb + (".exe" if os.name == "nt" else ""))
+                ).resolve()
                 command = [str(executable), *argv]
             print(shlex.join(line), flush=True)
             return subprocess.run(command, cwd=cwd, check=True, **kwargs)
@@ -90,10 +112,24 @@ def main():
                     obj = f"{src}{dsp}_{Path(source).stem}.doj"
                     cleanup.append(obj)
                     objects.append(obj)
-                    run("cc21k", *target_flags, "-O", "-double-size-32", "-double-size-any",
-                        "-DNDEBUG", f"-DWING_DSP={dsp}",
-                        *(arg for directory in INCLUDES for arg in ("-I", src + directory)),
-                        "-c", src + source, "-o", obj)
+                    run(
+                        "cc21k",
+                        *target_flags,
+                        "-O",
+                        "-double-size-32",
+                        "-double-size-any",
+                        "-DNDEBUG",
+                        f"-DWING_DSP={dsp}",
+                        *(
+                            arg
+                            for directory in INCLUDES
+                            for arg in ("-I", src + directory)
+                        ),
+                        "-c",
+                        src + source,
+                        "-o",
+                        obj,
+                    )
                 dxe = f"{src}dsp{dsp}.dxe"
                 cleanup.append(dxe)
                 link_args = []
@@ -101,20 +137,47 @@ def main():
                     mapfile = f"{src}dsp{dsp}.map.xml"
                     cleanup.append(mapfile)
                     link_args = ["-map", mapfile]
-                run("cc21k", *target_flags, "-double-size-32", "-double-size-any", *link_args, *objects, "-o", dxe)
+                run(
+                    "cc21k",
+                    *target_flags,
+                    "-double-size-32",
+                    "-double-size-any",
+                    *link_args,
+                    *objects,
+                    "-o",
+                    dxe,
+                )
                 ldr = f"{src}dsp{dsp}.ldr"
                 if args.sim:
-                    sim = run("sim", dxe, "wing_test_done", "wing_test_result", "4", "120000",
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+                    sim = run(
+                        "sim",
+                        dxe,
+                        "wing_test_done",
+                        "wing_test_result",
+                        "4",
+                        "120000",
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    ).stdout
                     print(sim)
                     expected = {1: 1792, 2: 1024, 3: 512, 4: 512}[dsp]
                     result_file = re.search(r"=== ([\w./-]+\.simres\.txt) ===", sim)
                     if result_file and result_file[1].startswith(src):
                         cleanup.append(result_file[1])
-                    match = re.search(r"=== [^\n]*\.simres\.txt ===\n(.*?)=== end ===", sim, re.S)
-                    if (not match or "HALTED (Reason: Breakpoint)" not in sim or "Error:" in sim or
-                            [int(n) for n in match[1].split()] != [expected, 0, dsp, 48000]):
-                        raise SystemExit(f"DSP{dsp} audio simulator did not produce the expected results")
+                    match = re.search(
+                        r"=== [^\n]*\.simres\.txt ===\n(.*?)=== end ===", sim, re.S
+                    )
+                    if (
+                        not match
+                        or "HALTED (Reason: Breakpoint)" not in sim
+                        or "Error:" in sim
+                        or [int(n) for n in match[1].split()]
+                        != [expected, 0, dsp, 48000]
+                    ):
+                        raise SystemExit(
+                            f"DSP{dsp} audio simulator did not produce the expected results"
+                        )
                     continue
                 if elfloader:
                     cleanup.append(ldr)
@@ -131,37 +194,70 @@ def main():
                         (cwd / name).replace(dest)
                     if not dest.stat().st_size:
                         raise SystemExit(f"empty CCES output: {name}")
-                project = ElementTree.parse(stage / Path(mapfile).name).find("LINKPROJECT")
+                project = ElementTree.parse(stage / Path(mapfile).name).find(
+                    "LINKPROJECT"
+                )
                 if project is None or project.get("architecture") != proc:
                     raise SystemExit(f"wrong processor in linker map for DSP{dsp}")
                 for memory in project.findall("MEMORY"):
-                    if (memory.attrib["name"].startswith(("mem_sdram", "mem_flash", "mem_sram")) and
-                            int(memory.attrib["words_used"], 0)):
-                        raise SystemExit(f"DSP{dsp} uses unconfigured external memory: {memory.attrib['name']}")
+                    if memory.attrib["name"].startswith(
+                        ("mem_sdram", "mem_flash", "mem_sram")
+                    ) and int(memory.attrib["words_used"], 0):
+                        raise SystemExit(
+                            f"DSP{dsp} uses unconfigured external memory: {memory.attrib['name']}"
+                        )
             if not args.sim:
-                commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-                source_hashes = [f"{hashlib.sha256(data).hexdigest()}  {name}" for name, data in sorted(inputs.items())]
-                source_hash = hashlib.sha256("\n".join(source_hashes).encode()).hexdigest()
-                loader_info = (f"target={proc}\nboot=spi-slave\nformat=raw-binary\n"
-                               "loader_kernel=489_spi.dxe\n"
-                               f"loader_flags={shlex.join(loader_flags)}\n") if elfloader else ""
+                commit = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip()
+                source_hashes = [
+                    f"{hashlib.sha256(data).hexdigest()}  {name}"
+                    for name, data in sorted(inputs.items())
+                ]
+                source_hash = hashlib.sha256(
+                    "\n".join(source_hashes).encode()
+                ).hexdigest()
+                loader_info = (
+                    (
+                        f"target={proc}\nboot=spi-slave\nformat=raw-binary\n"
+                        "loader_kernel=489_spi.dxe\n"
+                        f"loader_flags={shlex.join(loader_flags)}\n"
+                    )
+                    if elfloader
+                    else ""
+                )
                 (stage / "provenance.txt").write_text(
                     f"profile={profile}\ndsp_board_profile_sha256={profile_hash}\n"
                     f"source_commit={commit}\nsource_sha256={source_hash}\n"
                     f"toolchain=CCES 2.12.1 ({'gateway' if remote else 'native'})\nprocessor={proc}\n"
-                    + loader_info + "\n"
-                    + "\n".join(commands) + "\n\n" + "\n".join(source_hashes) + "\n", encoding="utf-8")
+                    + loader_info
+                    + "\n"
+                    + "\n".join(commands)
+                    + "\n\n"
+                    + "\n".join(source_hashes)
+                    + "\n",
+                    encoding="utf-8",
+                )
                 if elfloader:
                     (stage / BOARD_PROFILE.name).write_bytes(profile_bytes)
-                    (stage / "SHA256SUMS").write_text("".join(
-                        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
-                        for p in sorted(stage.glob("*.ldr"))), encoding="ascii")
+                    (stage / "SHA256SUMS").write_text(
+                        "".join(
+                            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                            for p in sorted(stage.glob("*.ldr"))
+                        ),
+                        encoding="ascii",
+                    )
                 stage.rename(out)
         finally:
             if remote:
                 for name in reversed(cleanup):
-                    subprocess.run([args.gateway, "rm", name], cwd=cwd, check=False,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.run(
+                        [args.gateway, "rm", name],
+                        cwd=cwd,
+                        check=False,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
 
 
 if __name__ == "__main__":

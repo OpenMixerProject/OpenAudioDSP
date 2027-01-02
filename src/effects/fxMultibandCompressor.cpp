@@ -33,7 +33,7 @@
 #pragma file_attr("prefersMem=internal") // let the linker know, that all variables should be placed into the internal ram
 #pragma optimize_for_space // program-memory is very limited: prefer small code over speed (no unrolling, no SIMD-duplicates)
 
-#define ONE_OVER_SQRT2			0.70710678118654752440f
+#define ONE_OVER_SQRT2 0.70710678118654752440f
 
 fxMultibandCompressor::fxMultibandCompressor(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : fx(fxSlot, bufIn, bufOut, channelMode) {
 	// constructor
@@ -61,7 +61,7 @@ fxMultibandCompressor::fxMultibandCompressor(int fxSlot, float* bufIn[], float* 
 
 		for (int b = 0; b < FX_MBC_BANDS; b++) {
 			//            ch band thresh ratio attack  hold   release makeup
-			setParameters(ch, b,  -5.0f, 1.5f, 10.0f, 100.0f, 40.0f, 0.0f);
+			setParameters(ch, b, -5.0f, 1.5f, 10.0f, 100.0f, 40.0f, 0.0f);
 
 			_compressor[ch][b].envelope = 1.0f; // no gain-reduction
 			_compressor[ch][b].gainApplied = _compressor[ch][b].value_makeup;
@@ -135,12 +135,12 @@ void fxMultibandCompressor::storeParameters(int channel, int band, float thresho
 	if ((band < 0) || (band >= FX_MBC_BANDS)) return; // never write outside of _compressor[][]
 
 	sCompressor* comp = &_compressor[channel][band];
-	comp->value_threshold = threshold;							// dB
-	comp->value_ratio = (ratio < 1.0f) ? 1.0f : ratio;			// prevent division by zero and inverted behaviour
-	comp->value_coeff_attack = coeffAttack;						// coefficient 0..1
-	comp->value_hold_ticks = holdTicks;							// blocks
-	comp->value_coeff_release = coeffRelease;					// coefficient 0..1
-	comp->value_makeup = makeupLin;								// linear
+	comp->value_threshold = threshold;       // dB
+	comp->value_ratio = (ratio < 1.0f) ? 1.0f : ratio;   // prevent division by zero and inverted behaviour
+	comp->value_coeff_attack = coeffAttack;      // coefficient 0..1
+	comp->value_hold_ticks = holdTicks;       // blocks
+	comp->value_coeff_release = coeffRelease;     // coefficient 0..1
+	comp->value_makeup = makeupLin;        // linear
 	comp->thresholdLin = helperFcn_db2lin(threshold);
 }
 
@@ -152,7 +152,7 @@ void fxMultibandCompressor::setParameters(int channel, int band, float threshold
 	// 48000Hz / 16 = 3 kHz -> every 333 microseconds
 	float fs = dsp.samplerate / (float)SAMPLES_IN_BUFFER;
 
-	if (attack < 0.1f) attack = 0.1f;	// prevent division by zero
+	if (attack < 0.1f) attack = 0.1f; // prevent division by zero
 	if (release < 0.1f) release = 0.1f;
 	if (hold < 0.0f) hold = 0.0f;
 
@@ -239,7 +239,7 @@ void fxMultibandCompressor::process() {
 				memcpy(band[i_ch], &_hiBuf[i_ch][0], SAMPLES_IN_BUFFER * sizeof(float));
 				filter(band[i_ch], &_xover[i_ch].lpCoeffs[b][0], &_xover[i_ch].lpStates[b][0], 2);
 				filter(&_hiBuf[i_ch][0], &_xover[i_ch].hpCoeffs[b][0], &_xover[i_ch].hpStates[b][0], 2);
-			}else{
+			} else {
 				// last band is the rest of the high-pass-chain
 				band[i_ch] = &_hiBuf[i_ch][0];
 			}
@@ -269,10 +269,10 @@ void fxMultibandCompressor::process() {
 				// Attack
 				comp->envelope += comp->value_coeff_attack * (targetGain - comp->envelope);
 				comp->holdTimer = (int)comp->value_hold_ticks;
-			}else if (comp->holdTimer > 0) {
+			} else if (comp->holdTimer > 0) {
 				// Hold
 				comp->holdTimer--;
-			}else{
+			} else {
 				// Release
 				comp->envelope += comp->value_coeff_release * (targetGain - comp->envelope);
 			}
@@ -291,7 +291,7 @@ void fxMultibandCompressor::process() {
 			float* in = band[i_ch];
 			if (b == 0) {
 				memcpy(out, in, SAMPLES_IN_BUFFER * sizeof(float));
-			}else{
+			} else {
 #if FX_MBC_ALLPASS
 				// out = AP3( AP2( AP1( band0 ) + band1 ) + band2 ) + band3 + band4
 				if (b < FX_MBC_XOVERS) {

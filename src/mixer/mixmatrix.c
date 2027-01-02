@@ -26,8 +26,7 @@ extern void sumPointersKernel(float* out, const float* const* sources, const flo
 
 #else
 
-static void sumRows(float* restrict out, const float* rows, const float pm* gain, int pairsOfSources)
-{
+static void sumRows(float* restrict out, const float* rows, const float pm* gain, int pairsOfSources) {
 	#pragma loop_count(N, N, 2)
 	for (int s = 0; s < N; s++) {
 		float sum = 0.0f;
@@ -38,8 +37,7 @@ static void sumRows(float* restrict out, const float* rows, const float pm* gain
 	}
 }
 
-static void sumPointers(float* restrict out, const float* const* sources, const float pm* gain, int pairsOfSources)
-{
+static void sumPointers(float* restrict out, const float* const* sources, const float pm* gain, int pairsOfSources) {
 	#pragma loop_count(N, N, 2)
 	#pragma vector_for
 	for (int s = 0; s < N; s++) {
@@ -63,8 +61,7 @@ static void sumPointers(float* restrict out, const float* const* sources, const 
 
 #endif
 
-static inline void clearRow(float* out)
-{
+static inline void clearRow(float* out) {
 	#pragma loop_count(N, N, 2)
 	#pragma vector_for
 	for (int s = 0; s < N; s++) {
@@ -73,9 +70,8 @@ static inline void clearRow(float* out)
 }
 
 void mixMatrixBusProcess(int outputCount, float output[][N],
-		int inputCount, const float* sources[],
-		const float pm gains[], const bool outputActive[])
-{
+	int inputCount, const float* sources[],
+	const float pm gains[], const bool outputActive[]) {
 	for (int o = 0; o < outputCount; o++) {
 		if (((outputActive != NULL) && !outputActive[o]) || (inputCount < 2)) {
 			clearRow(output[o]); // nothing is sent to this output
@@ -86,9 +82,8 @@ void mixMatrixBusProcess(int outputCount, float output[][N],
 }
 
 void mixMatrixMainProcess(float output[][N], float input[][N],
-		const float pm gains[], const bool outputActive[],
-		int outputCount, int inputCount)
-{
+	const float pm gains[], const bool outputActive[],
+	int outputCount, int inputCount) {
 	for (int o = 0; o < outputCount; o++) {
 		if (((outputActive != NULL) && !outputActive[o]) || (inputCount < 2)) {
 			clearRow(output[o]); // nothing is sent to this output

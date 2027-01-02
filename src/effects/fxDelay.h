@@ -4,25 +4,25 @@
 #include "fxBase.h"
 
 class fxDelay : public fx {
-    public:
-        fxDelay(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
-        ~fxDelay();
-        void setParameters(float delayMsL, float delayMsR);
-        void rxData(float data[], int len);
-        fxType getType() { return FX_DELAY; };
-        void process();
-    private:
-        int _delayLineLengthMaxMs;
-        int _delayLineBufferSize;
-        float* _delayLineL;
-        float* _delayLineR;
-    	int _delayLineHead; // this is valid for all delay-lines of same length
-    	int _delayLineTailOffsetL;
-    	int _delayLineTailOffsetR;
+  public:
+	fxDelay(int fxSlot, float* inBuf[], float* outBuf[], int channelMode);
+	~fxDelay();
+	void setParameters(float delayMsL, float delayMsR);
+	void rxData(float data[], int len);
+	fxType getType() { return FX_DELAY; };
+	void process();
+  private:
+	int _delayLineLengthMaxMs;
+	int _delayLineBufferSize;
+	float* _delayLineL;
+	float* _delayLineR;
+	int _delayLineHead; // this is valid for all delay-lines of same length
+	int _delayLineTailOffsetL;
+	int _delayLineTailOffsetR;
 
-		float* _extMem;
-		int _extMemSize;
-		int _extMemClearPos;
+	float* _extMem;
+	int _extMemSize;
+	int _extMemClearPos;
 };
 
 #endif /* fxDelay_H_ */

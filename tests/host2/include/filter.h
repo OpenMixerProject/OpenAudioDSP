@@ -25,39 +25,39 @@ extern "C" {
  * (i.e. stored as -b1, -b2). Thus we add (stored_b * y).
  */
 static inline void biquad_trans(float input_output[], const float coeffs[], float state[], int n_samples, int n_sections) {
-    for (int sec = 0; sec < n_sections; sec++) {
-        float a0, a1, a2, neg_b1, neg_b2;
-        int pair_base = ((sec / 2) * 2) * 5;
-        if (((n_sections % 2) == 0) || (sec < (n_sections - 1))) {
-            int odd = (sec % 2);
-            a0     = coeffs[pair_base + 0 + odd];
-            a1     = coeffs[pair_base + 2 + odd];
-            a2     = coeffs[pair_base + 4 + odd];
-            neg_b1 = coeffs[pair_base + 6 + odd];
-            neg_b2 = coeffs[pair_base + 8 + odd];
-        } else {
-            int single_base = (n_sections - 1) * 5;
-            a0     = coeffs[single_base + 0];
-            a1     = coeffs[single_base + 1];
-            a2     = coeffs[single_base + 2];
-            neg_b1 = coeffs[single_base + 3];
-            neg_b2 = coeffs[single_base + 4];
-        }
+	for (int sec = 0; sec < n_sections; sec++) {
+		float a0, a1, a2, neg_b1, neg_b2;
+		int pair_base = ((sec / 2) * 2) * 5;
+		if (((n_sections % 2) == 0) || (sec < (n_sections - 1))) {
+			int odd = (sec % 2);
+			a0 = coeffs[pair_base + 0 + odd];
+			a1 = coeffs[pair_base + 2 + odd];
+			a2 = coeffs[pair_base + 4 + odd];
+			neg_b1 = coeffs[pair_base + 6 + odd];
+			neg_b2 = coeffs[pair_base + 8 + odd];
+		} else {
+			int single_base = (n_sections - 1) * 5;
+			a0 = coeffs[single_base + 0];
+			a1 = coeffs[single_base + 1];
+			a2 = coeffs[single_base + 2];
+			neg_b1 = coeffs[single_base + 3];
+			neg_b2 = coeffs[single_base + 4];
+		}
 
-        float w1 = state[sec * 2 + 0];
-        float w2 = state[sec * 2 + 1];
+		float w1 = state[sec * 2 + 0];
+		float w2 = state[sec * 2 + 1];
 
-        for (int s = 0; s < n_samples; s++) {
-            float x = input_output[s];
-            float y = a0 * x + w1;
-            w1 = a1 * x + neg_b1 * y + w2;
-            w2 = a2 * x + neg_b2 * y;
-            input_output[s] = y;
-        }
+		for (int s = 0; s < n_samples; s++) {
+			float x = input_output[s];
+			float y = a0 * x + w1;
+			w1 = a1 * x + neg_b1 * y + w2;
+			w2 = a2 * x + neg_b2 * y;
+			input_output[s] = y;
+		}
 
-        state[sec * 2 + 0] = w1;
-        state[sec * 2 + 1] = w2;
-    }
+		state[sec * 2 + 0] = w1;
+		state[sec * 2 + 1] = w2;
+	}
 }
 
 #ifdef __cplusplus

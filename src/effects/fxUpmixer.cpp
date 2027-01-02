@@ -46,9 +46,13 @@ static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
 	float a0 = 1.0f + alpha;
 	float b0, b1, b2;
 	if (highpass) {
-		b0 = (1.0f + cs) * 0.5f; b1 = -(1.0f + cs); b2 = b0;
+		b0 = (1.0f + cs) * 0.5f;
+		b1 = -(1.0f + cs);
+		b2 = b0;
 	} else {
-		b0 = (1.0f - cs) * 0.5f; b1 = 1.0f - cs;    b2 = b0;
+		b0 = (1.0f - cs) * 0.5f;
+		b1 = 1.0f - cs;
+		b2 = b0;
 	}
 	c->b0 = b0 / a0;
 	c->b1 = b1 / a0;
@@ -57,7 +61,10 @@ static void biquadDesign(BiquadCoef* c, int highpass, float fc, float q) {
 	c->a2 = (1.0f - alpha) / a0;
 }
 
-static void biquadReset(BiquadState* s) { s->z1 = 0.0f; s->z2 = 0.0f; }
+static void biquadReset(BiquadState* s) {
+	s->z1 = 0.0f;
+	s->z2 = 0.0f;
+}
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -137,7 +144,7 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	}
 
 	// size of the available SDRAM. Will be cleared in startup-process lateron.
-	_extMemSize = (int)((float*)(_memoryAddress) - _extMem);
+	_extMemSize = (int)((float*)(_memoryAddress)-_extMem);
 	_extMemClearPos = 0;
 
 	// set internal parameters
@@ -183,8 +190,10 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 	rearDelayIdx = 0;
 	biquadDesign(&rearHpCoef, 1, UPMIX_REAR_HP_HZ, 0.7071f);
 	biquadDesign(&rearLpCoef, 0, UPMIX_REAR_LP_HZ, 0.7071f);
-	biquadReset(&rearHpStL); biquadReset(&rearHpStR);
-	biquadReset(&rearLpStL); biquadReset(&rearLpStR);
+	biquadReset(&rearHpStL);
+	biquadReset(&rearHpStR);
+	biquadReset(&rearLpStL);
+	biquadReset(&rearLpStR);
 	for (int a = 0; a < AP_NUM; a++) {
 		apIdxL[a] = 0;
 		apIdxR[a] = 0;
@@ -209,7 +218,7 @@ fxUpmixer::fxUpmixer(int fxSlot, float* bufIn[], float* bufOut[], int channelMod
 }
 
 fxUpmixer::~fxUpmixer() {
-    // destructor
+	// destructor
 }
 
 void fxUpmixer::rxData(float data[], int len) {
@@ -257,8 +266,15 @@ void fxUpmixer::process() {
 		if (_extMemClearPos >= _extMemSize) {
 			// Puffer leer -> Lese-/Schreibpositionen passend zuruecksetzen
 			rearDelayIdx = 0;
-			for (int a = 0; a < AP_NUM; a++) { apIdxL[a] = 0; apIdxR[a] = 0; }
-			for (int n = 0; n < FDN_N; n++) { fdnIdx[n] = 0; diffLoopIdx[n] = 0; fdnLp[n] = 0.0f; }
+			for (int a = 0; a < AP_NUM; a++) {
+				apIdxL[a] = 0;
+				apIdxR[a] = 0;
+			}
+			for (int n = 0; n < FDN_N; n++) {
+				fdnIdx[n] = 0;
+				diffLoopIdx[n] = 0;
+				fdnLp[n] = 0.0f;
+			}
 			for (int n = 0; n < DIFF_IN_N; n++) diffInIdx[n] = 0;
 			_extMemClearPos = 0;
 			_startup = false;
@@ -266,15 +282,15 @@ void fxUpmixer::process() {
 		return;
 	}
 
-	float* const apBufL[AP_NUM] = { apBufL0, apBufL1, apBufL2 };
-	float* const apBufR[AP_NUM] = { apBufR0, apBufR1, apBufR2 };
-	float* const fdnBuf[FDN_N] = { fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3 };
+	float* const apBufL[AP_NUM] = {apBufL0, apBufL1, apBufL2};
+	float* const apBufR[AP_NUM] = {apBufR0, apBufR1, apBufR2};
+	float* const fdnBuf[FDN_N] = {fdnBuf0, fdnBuf1, fdnBuf2, fdnBuf3};
 
 	const float invBs = 1.0f / (float)SAMPLES_IN_BUFFER;
 
 	// read input-samples from _bufIn[ch][sample]
-	float* __restrict inL  = _bufIn[0];
-	float* __restrict inR  = _bufIn[1];
+	float* __restrict inL = _bufIn[0];
+	float* __restrict inR = _bufIn[1];
 	float* __restrict outL = _bufOut[0];
 	float* __restrict outR = _bufOut[1];
 	float* __restrict outC = _bufSurroundOut[0];
@@ -319,9 +335,9 @@ void fxUpmixer::process() {
 			// Rendering
 			float* c = coefCur[b];
 			const float* d = coefStep[b];
-			yL  += c[0] * bL + c[1] * bR;
-			yR  += c[2] * bL + c[3] * bR;
-			yC  += c[4] * bL + c[5] * bR;
+			yL += c[0] * bL + c[1] * bR;
+			yR += c[2] * bL + c[3] * bR;
+			yC += c[4] * bL + c[5] * bR;
 			ySL += c[6] * bL + c[7] * bR;
 			ySR += c[8] * bL + c[9] * bR;
 			for (int k = 0; k < NCOEF; k++) c[k] += d[k];
@@ -391,11 +407,11 @@ void fxUpmixer::process() {
 		float lfe = biquadRun(lfeCoef, lfeSt2, biquadRun(lfeCoef, lfeSt1, 0.5f * (xL + xR)));
 
 		// write output-samples to _bufOut[channel][sample]
-		outL[i]   = yL + paramReverbFront * revFL;
-		outR[i]   = yR + paramReverbFront * revFR;
-		outC[i]   = yC;
-		outSL[i]  = sL + paramReverbRear * revSL;
-		outSR[i]  = sR + paramReverbRear * revSR;
+		outL[i] = yL + paramReverbFront * revFL;
+		outR[i] = yR + paramReverbFront * revFR;
+		outC[i] = yC;
+		outSL[i] = sL + paramReverbRear * revSL;
+		outSR[i] = sR + paramReverbRear * revSR;
 		outLFE[i] = lfe;
 	}
 
@@ -441,7 +457,7 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	if (l2 < 0.0f) l2 = 0.0f;
 	float PS = l1 - l2;
 	float Pn = l2;
-	float k  = PS / (l1 + UPMIX_EPS);
+	float k = PS / (l1 + UPMIX_EPS);
 
 	float th = 0.5f * atan2f(2.0f * C, P - Q);   // (-pi/2 .. pi/2]
 	float cs = cosf(th);                          // >= 0
@@ -464,10 +480,14 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	float g3L, g3C, g3R;
 	if (p <= 0.5f) {
 		float a = p * 2.0f * M_HALF_PI;
-		g3L = cosf(a); g3C = sinf(a); g3R = 0.0f;
+		g3L = cosf(a);
+		g3C = sinf(a);
+		g3R = 0.0f;
 	} else {
 		float a = (p - 0.5f) * 2.0f * M_HALF_PI;
-		g3L = 0.0f; g3C = cosf(a); g3R = sinf(a);
+		g3L = 0.0f;
+		g3C = cosf(a);
+		g3R = sinf(a);
 	}
 	// gegenphasige Anteile (sn < 0) nicht in den Center legen: dort wuerde
 	// die Mono-Summe ausloeschen. Center-Anteil daher mit sin^2(2th) ausblenden.
@@ -478,7 +498,9 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	float gC = m * g3C;
 	float gR = (1.0f - m) * g2R + m * g3R;
 	float norm = 1.0f / sqrtf(gL * gL + gC * gC + gR * gR + UPMIX_EPS);
-	gL *= norm; gC *= norm; gR *= norm;
+	gL *= norm;
+	gC *= norm;
+	gR *= norm;
 	if (sn < 0.0f) gR = -gR;                  // Polaritaet im Front-Bus erhalten
 
 	// gegenphasiger Anteil -> hinten (maximal bei th = -45 Grad)
@@ -502,8 +524,10 @@ void fxUpmixer::computeTargets(float* t, float covLL, float covRR, float covLR, 
 	if (eR < 0.0f) eR = 0.0f;
 	float gnL = clampf(sqrtf(Pn / (eL + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
 	float gnR = clampf(sqrtf(Pn / (eR + UPMIX_EPS)), 0.0f, UPMIX_AMB_GAIN_MAX);
-	aLL *= gnL; aLR *= gnL;
-	aRL *= gnR; aRR *= gnR;
+	aLL *= gnL;
+	aLR *= gnL;
+	aRL *= gnR;
+	aRR *= gnR;
 
 	const float fa = paramFrontAmbience;
 	const float ra = paramRearAmbience;

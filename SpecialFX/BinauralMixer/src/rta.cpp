@@ -46,18 +46,20 @@ float pm rta_display[RTA_DISPLAY_BANDS]; // peak-amplitude, full-scale = 2^31
 #endif
 
 // buffers in the external SDRAM (reserved in app.ldf)
-static float* const rtaWork = (float*)SDRAM_RTA_START;									// complex values of the FFT
-static float* const rtaRing = (float*)(SDRAM_RTA_START + (2 * RTA_FFT_SIZE));	// last input-samples
-static float* const rtaCos = (float*)(SDRAM_RTA_START + (3 * RTA_FFT_SIZE));	// cos(2 * pi * i / N)
+static float* const rtaWork = (float*)SDRAM_RTA_START;         // complex values of the FFT
+static float* const rtaRing = (float*)(SDRAM_RTA_START + (2 * RTA_FFT_SIZE)); // last input-samples
+static float* const rtaCos = (float*)(SDRAM_RTA_START + (3 * RTA_FFT_SIZE)); // cos(2 * pi * i / N)
 
-enum eRtaPhase { RTA_WINDOW, RTA_FFT, RTA_DISPLAY };
+enum eRtaPhase { RTA_WINDOW,
+	RTA_FFT,
+	RTA_DISPLAY };
 static eRtaPhase rtaPhase;
 static sFft rtaFft;
-static int rtaPos;			// position within the current phase
-static int rtaRingPos;		// next position to write, points to the oldest sample
-static int rtaRingStart;	// first sample of the current calculation
-static int rtaBin;			// next FFT-bin for the display
-static float rtaExp;		// logarithmic distribution of the bands
+static int rtaPos;   // position within the current phase
+static int rtaRingPos;  // next position to write, points to the oldest sample
+static int rtaRingStart; // first sample of the current calculation
+static int rtaBin;   // next FFT-bin for the display
+static float rtaExp;  // logarithmic distribution of the bands
 
 void rtaInit(void) {
 	for (int i = 0; i <= (RTA_FFT_SIZE / 2); i++) {

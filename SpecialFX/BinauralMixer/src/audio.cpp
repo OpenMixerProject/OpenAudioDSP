@@ -63,11 +63,11 @@ float pm audioBuffer[2][MAX_CHAN][SAMPLES_IN_BUFFER]; // audioBuffer[TAPPOINT][C
 // Instead of calling sin() for every sample, a "phasor" (cos, sin) is rotated by the
 // phase increment of one sample: a complex multiplication needs only 4 multiplications.
 typedef struct {
-	float re;		// cos(phase)
-	float im;		// sin(phase) = output
-	float stepRe;	// cos(2*pi*f/fs)
-	float stepIm;	// sin(2*pi*f/fs)
-	float freq;		// frequency the step was calculated for
+	float re;  // cos(phase)
+	float im;  // sin(phase) = output
+	float stepRe; // cos(2*pi*f/fs)
+	float stepIm; // sin(2*pi*f/fs)
+	float freq;  // frequency the step was calculated for
 } sOscillator;
 
 static sOscillator oscillator[2];
@@ -106,7 +106,7 @@ void audioInit(void) {
 	binauralInit();
 
 	#if USE_RTA == 1
-		rtaInit();
+	rtaInit();
 	#endif
 
 	oscillator[0].re = 1.0f; // phase 0
@@ -186,16 +186,16 @@ void audioProcessData(void) {
 
 	// channels 1-16 -> stereo signal for headphones
 	binauralProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_SOURCES][0],
-			&audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_BINAURAL_LEFT][0],
-			&audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_BINAURAL_RIGHT][0]);
+		&audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_BINAURAL_LEFT][0],
+		&audioBuffer[TAP_OUTPUT][DSP_BUF_IDX_BINAURAL_RIGHT][0]);
 
 	// Channels 9-16 are the inserts of DSP1 (FX 5-8), the main bus uses FX 8 by default. They are
 	// returned unchanged, otherwise the main bus would be silent
 	memcpy(&audioBuffer[TAP_OUTPUT][8][0], &audioBuffer[TAP_INPUT][8][0], 8 * SAMPLES_IN_BUFFER * sizeof(float));
 
 	#if USE_RTA == 1
-		// process the RTA that will be displayed in Meter-Tab of OMC
-		rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
+	// process the RTA that will be displayed in Meter-Tab of OMC
+	rtaProcess(&audioBuffer[TAP_INPUT][DSP_BUF_IDX_RTA_SOURCE][0]);
 	#endif
 
 	// create sinewave-audio on both oscillator-channels (rotating phasor, no sin() per sample)

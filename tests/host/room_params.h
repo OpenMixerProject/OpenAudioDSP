@@ -8,31 +8,42 @@
 
 struct RoomSettings {
 	float size = 1.0f;
-	float rt60 = 0.9f;			// s (ms in OpenMixerControl)
+	float rt60 = 0.9f;   // s (ms in OpenMixerControl)
 	float bass = 1.1f;
 	float high = 0.5f;
 	float predelayMs = 5.0f;
 	float diffusion = 0.8f;
-	float earlyDb = -6.0f;		// -60dB = off
+	float earlyDb = -6.0f;  // -60dB = off
 	float lateDb = -12.0f;
 	float width = 1.0f;
-	float lowCut = 100.0f;		// Hz
+	float lowCut = 100.0f;  // Hz
 	float highCut = 9000.0f;
 	float dry = 0.0f;
 };
 
 // presets, identical to Doc/fxRoom.md of OpenMixerControl
 static inline bool roomPreset(const char* name, RoomSettings& s) {
-	const struct { const char* name; float size, rt60, bass, high, predelayMs, diffusion, earlyDb, lateDb, width, lowCut, highCut; } presets[] = {
-		{"club",      0.75f, 0.6f, 1.1f, 0.5f,  3.0f, 0.8f, -6.0f, -14.0f, 0.9f, 120.0f, 8000.0f},
-		{"theater",   1.2f,  1.1f, 1.0f, 0.6f,  8.0f, 0.8f, -7.0f, -11.0f, 1.0f, 100.0f, 9000.0f},
-		{"stage",     1.6f,  1.5f, 1.2f, 0.45f, 15.0f, 0.9f, -7.0f, -11.0f, 1.0f, 100.0f, 8000.0f},
-		{"rehearsal", 0.67f, 0.4f, 0.9f, 0.4f,  0.0f, 0.7f, -6.0f, -20.0f, 0.8f, 150.0f, 7000.0f}
-	};
+	const struct {
+		const char* name;
+		float size, rt60, bass, high, predelayMs, diffusion, earlyDb, lateDb, width, lowCut, highCut;
+	} presets[] = {
+		{"club", 0.75f, 0.6f, 1.1f, 0.5f, 3.0f, 0.8f, -6.0f, -14.0f, 0.9f, 120.0f, 8000.0f},
+		{"theater", 1.2f, 1.1f, 1.0f, 0.6f, 8.0f, 0.8f, -7.0f, -11.0f, 1.0f, 100.0f, 9000.0f},
+		{"stage", 1.6f, 1.5f, 1.2f, 0.45f, 15.0f, 0.9f, -7.0f, -11.0f, 1.0f, 100.0f, 8000.0f},
+		{"rehearsal", 0.67f, 0.4f, 0.9f, 0.4f, 0.0f, 0.7f, -6.0f, -20.0f, 0.8f, 150.0f, 7000.0f}};
 	for (const auto& p : presets) {
 		if (strcmp(name, p.name)) continue;
-		s.size = p.size; s.rt60 = p.rt60; s.bass = p.bass; s.high = p.high; s.predelayMs = p.predelayMs; s.diffusion = p.diffusion;
-		s.earlyDb = p.earlyDb; s.lateDb = p.lateDb; s.width = p.width; s.lowCut = p.lowCut; s.highCut = p.highCut;
+		s.size = p.size;
+		s.rt60 = p.rt60;
+		s.bass = p.bass;
+		s.high = p.high;
+		s.predelayMs = p.predelayMs;
+		s.diffusion = p.diffusion;
+		s.earlyDb = p.earlyDb;
+		s.lateDb = p.lateDb;
+		s.width = p.width;
+		s.lowCut = p.lowCut;
+		s.highCut = p.highCut;
 		return true;
 	}
 	return false;

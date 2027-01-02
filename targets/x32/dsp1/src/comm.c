@@ -144,7 +144,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					// use this for reading data from the txBuffer without putting new data to buffer
 					break;
 				case 'u': // update-packet
-				{
+					{
 						cycle_t cycletemp;
 						START_CYCLE_COUNT(cycletemp);
 
@@ -162,8 +162,8 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						spiDmaBegin((unsigned int*)&spiCommData[0], 5, false); // start DMA-transmission and transmit the first 5 elements of spiCommData
 						// after this the DMA-chain will switch to the next spi_tcb
 
-					break;
-				}
+						break;
+					}
 				default:
 					break;
 			}
@@ -236,11 +236,9 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 						return;
 					}
 
-					if (valueCount == 5)
-					{
+					if (valueCount == 5) {
 						// Trim only on the 40 DSP-Channels
-						if (channel < MAX_CHAN_FPGA)
-						{
+						if (channel < MAX_CHAN_FPGA) {
 							dsp.trim[channel] = floatValues[0];
 						}
 						dsp.channelVolumeSet[channel] = floatValues[1]; // channel-fader-volume to TAP_POST_FADER
@@ -306,28 +304,28 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 			}
 			break;
 		case 'd': // delay for input or output (in samples)
-		{
-			if ((channel >= MAX_CHAN_FPGA) || (valueCount != 1)) {
-				return;
-			}
+			{
+				if ((channel >= MAX_CHAN_FPGA) || (valueCount != 1)) {
+					return;
+				}
 
-			// limit the delay to the length of the delay line (otherwise we would read outside of it)
-			int delaySamples = (intValues[0] > MAX_DELAY_SAMPLES) ? MAX_DELAY_SAMPLES : (int)intValues[0];
+				// limit the delay to the length of the delay line (otherwise we would read outside of it)
+				int delaySamples = (intValues[0] > MAX_DELAY_SAMPLES) ? MAX_DELAY_SAMPLES : (int)intValues[0];
 
-			switch (index) {
+				switch (index) {
 				#if DEBUG_DISABLE_INTPUTDELAY == 0
-				case 'i': // input-delay
-					dsp.inputDelay[channel].delaySamples = delaySamples;
-					break;
+					case 'i': // input-delay
+						dsp.inputDelay[channel].delaySamples = delaySamples;
+						break;
 				#endif
 				#if DEBUG_DISABLE_OUTPUTDELAY == 0
-				case 'o': // output-delay
-					dsp.outputDelay[channel].delaySamples = delaySamples;
-					break;
+					case 'o': // output-delay
+						dsp.outputDelay[channel].delaySamples = delaySamples;
+						break;
 				#endif
+				}
+				break;
 			}
-			break;
-		}
 		case 'i': // set insert-point of individual channels
 			if (valueCount == 1) {
 				int channel_1based = channel + 1;
@@ -337,13 +335,10 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					return;
 				}
 
-				if (source == 0)
-				{
+				if (source == 0) {
 					// insert = OFF -> connect to own channel
 					audioBufferInsertSource[channel_1based] = audioInsertOffSource(channel_1based);
-				}
-				else
-				{
+				} else {
 					// insert = ON -> connect to desired audio-source
 					audioBufferInsertSource[channel_1based] = &audioBuffer[TAP_INPUT][source][0];
 				}

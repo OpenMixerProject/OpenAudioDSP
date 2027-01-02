@@ -50,29 +50,29 @@
 #endif
 
 // ---- receive ----
-unsigned int spiRxRing[SPI_RX_RING_SIZE];	// received words (written by the DMA or by spiISR())
+unsigned int spiRxRing[SPI_RX_RING_SIZE]; // received words (written by the DMA or by spiISR())
 #if SPI_RX_USE_DMA
-int spiRx_tcb[SPI_RX_RING_SIZE][4];			// one DMA-TCB per word, chained to a ring
+int spiRx_tcb[SPI_RX_RING_SIZE][4];   // one DMA-TCB per word, chained to a ring
 #else
-static volatile int spiRxIsrWritePos = 0;	// next position that spiISR() writes
-static volatile bool spiRxLost = false;		// spiISR() had to drop a word (ring buffer full)
+static volatile int spiRxIsrWritePos = 0; // next position that spiISR() writes
+static volatile bool spiRxLost = false;  // spiISR() had to drop a word (ring buffer full)
 #endif
-static bool spiParserRestart = true;		// discard an incomplete message (receiver restarted)
-static int spiRxReadPos = 0;				// next word to parse
-static int spiRxLastWritePos = 0;			// last valid write position
-static bool spiRxActive = false;			// receiver is running
+static bool spiParserRestart = true;  // discard an incomplete message (receiver restarted)
+static int spiRxReadPos = 0;    // next word to parse
+static int spiRxLastWritePos = 0;   // last valid write position
+static bool spiRxActive = false;   // receiver is running
 
 // ---- transmit ----
 #if USE_SPI_TXD_MODE == 1
-	float pm spiCommData[3];
+float pm spiCommData[3];
 #elif USE_SPI_TXD_MODE == 2
-	float pm spiCommData[7];
-	// setup DMA-chaining
-	int spiTx_tcb[2][4]; // 2 buffer
+float pm spiCommData[7];
+// setup DMA-chaining
+int spiTx_tcb[2][4]; // 2 buffer
 #endif
 
-bool spiTxDmaActive = false;				// SPI is in transmit-DMA mode (status data for OMC)
-volatile bool spiTxDmaDone = false;			// set by the SPI interrupt when the transmit-DMA has finished
+bool spiTxDmaActive = false;    // SPI is in transmit-DMA mode (status data for OMC)
+volatile bool spiTxDmaDone = false;   // set by the SPI interrupt when the transmit-DMA has finished
 
 typedef enum {
 	LOOKING_FOR_START_MARKER,
@@ -92,39 +92,39 @@ void spiInit(void) {
 	*pSPIFLG = DS0EN; // Enable SRU2 output for SPI device-select-0
 
 	#if USE_SPI_TXD_MODE == 2
-		// setup DMA-chaining
-		// caution: chain-pointer registers must point to the LAST location in the TCB, hence tcb_address + 3
-		// 128 bins from RTA
-		spiTx_tcb[0][0] = ((int)&spiTx_tcb[1][0] + 3) & OFFSET_MASK; // CPSPI chain-pointer
-		spiTx_tcb[0][1] = RTA_DISPLAY_BANDS; // ICSPI internal count
-		spiTx_tcb[0][2] = 1; // IMSPI internal modifier
-		spiTx_tcb[0][3] = (int)&rta_display[0]; // IISPI internal index
+	// setup DMA-chaining
+	// caution: chain-pointer registers must point to the LAST location in the TCB, hence tcb_address + 3
+	// 128 bins from RTA
+	spiTx_tcb[0][0] = ((int)&spiTx_tcb[1][0] + 3) & OFFSET_MASK; // CPSPI chain-pointer
+	spiTx_tcb[0][1] = RTA_DISPLAY_BANDS; // ICSPI internal count
+	spiTx_tcb[0][2] = 1; // IMSPI internal modifier
+	spiTx_tcb[0][3] = (int)&rta_display[0]; // IISPI internal index
 
 		// closing data (just the final "#")
-		spiTx_tcb[1][0] = 0; // CPSPI chain-pointer ("0" ends DMA-chain)
-		spiTx_tcb[1][1] = 1; // ICSPI internal count
-		spiTx_tcb[1][2] = 1; // IMSPI internal modifier
-		spiTx_tcb[1][3] = (int)&spiCommData[6]; // IISPI internal index
+	spiTx_tcb[1][0] = 0; // CPSPI chain-pointer ("0" ends DMA-chain)
+	spiTx_tcb[1][1] = 1; // ICSPI internal count
+	spiTx_tcb[1][2] = 1; // IMSPI internal modifier
+	spiTx_tcb[1][3] = (int)&spiCommData[6]; // IISPI internal index
 
 		// configure the spiCommData-struct (header and tail of the protocol)
-		unsigned int parameter;
-		unsigned int _classId;
-		unsigned int _channel;
-		unsigned int _index;
-		unsigned int _valueCount;
+	unsigned int parameter;
+	unsigned int _classId;
+	unsigned int _channel;
+	unsigned int _index;
+	unsigned int _valueCount;
 
-		parameter = 0x0000002A; // *
-		memcpy(&spiCommData[0], &parameter, sizeof(uint32_t));
+	parameter = 0x0000002A; // *
+	memcpy(&spiCommData[0], &parameter, sizeof(uint32_t));
 
-		_classId = 's';
-		_channel = 'u';
-		_index = 0;
-		_valueCount = 4 + RTA_DISPLAY_BANDS;
-		parameter = (_valueCount << 24) + (_index << 16) + (_channel << 8) + _classId;
-		memcpy(&spiCommData[1], &parameter, sizeof(uint32_t));
+	_classId = 's';
+	_channel = 'u';
+	_index = 0;
+	_valueCount = 4 + RTA_DISPLAY_BANDS;
+	parameter = (_valueCount << 24) + (_index << 16) + (_channel << 8) + _classId;
+	memcpy(&spiCommData[1], &parameter, sizeof(uint32_t));
 
-		parameter = 0x00000023; // #
-		memcpy(&spiCommData[6], &parameter, sizeof(uint32_t));
+	parameter = 0x00000023; // #
+	memcpy(&spiCommData[6], &parameter, sizeof(uint32_t));
 	#endif
 
 #if SPI_RX_USE_DMA
@@ -277,12 +277,12 @@ void spiCallback(void) {
 	if (spiTxDmaActive && spiTxDmaDone) {
 		// the transmit-DMA is finished: switch back to receive-DMA
 		#if USE_SPI_TXD_MODE == 1
-			spiDmaEnd();
+		spiDmaEnd();
 		#elif USE_SPI_TXD_MODE == 2
-			// check if chain-loading still in progress
-			if (!(SPICHS & *pSPIDMAC)) {
-				spiDmaEnd();
-			}
+		// check if chain-loading still in progress
+		if (!(SPICHS & *pSPIDMAC)) {
+			spiDmaEnd();
+		}
 		#endif
 	}
 }
@@ -312,30 +312,30 @@ void spiDmaBegin(unsigned int* buffer, int len, bool receive) {
 
 	// Step 4: write to SPIDMAC-register to enable SPI DMA engine
 	#if USE_SPI_TXD_MODE == 1
-		*pSPIDMAC = INTEN | SPIDEN; // Interrupts enabled | DMA enabled
+	*pSPIDMAC = INTEN | SPIDEN; // Interrupts enabled | DMA enabled
 	#elif USE_SPI_TXD_MODE == 2
-		*pSPIDMAC = INTEN | SPIDEN | SPICHEN; // Interrupts enabled | DMA enabled | chaining enabled
+	*pSPIDMAC = INTEN | SPIDEN | SPICHEN; // Interrupts enabled | DMA enabled | chaining enabled
 
 		// begin the DMA-chain by writing the chain-pointer for the second DMA
-		*pCPSPI = ((unsigned int)&spiTx_tcb[0][0] + 3) & OFFSET_MASK;
+	*pCPSPI = ((unsigned int)&spiTx_tcb[0][0] + 3) & OFFSET_MASK;
 	#endif
 }
 
 void spiDmaEnd(void) {
 	// wait for complete DMA-transfer
 	if ((SPIS0 | SPIS1) & *pSPIDMAC) {
-       return;
-    }
+		return;
+	}
 	// wait for TX-buffer to be emptied into shift-register
 	if ((TXS & *pSPISTAT)) {
 		return;
-    }
-    // wait for the SPI-shift-register to finish shifting out
+	}
+	// wait for the SPI-shift-register to finish shifting out
 	if (!(SPIF & *pSPISTAT)) {
 		return;
-    }
+	}
 
-    spiRxBegin();
+	spiRxBegin();
 }
 
 // direct interrupt function, see interrupts.s
@@ -413,9 +413,9 @@ void spiProcessRxData(void) {
 				// check for character '#'
 				if (data == SPI_END_MARKER) {
 					// we received a valid payload
-					unsigned short classId    = payload[0] & 0x000000FF;
-					unsigned short channel    = ((payload[0] & 0x0000FF00) >> 8);
-					unsigned short index      = ((payload[0] & 0x00FF0000) >> 16);
+					unsigned short classId = payload[0] & 0x000000FF;
+					unsigned short channel = ((payload[0] & 0x0000FF00) >> 8);
+					unsigned short index = ((payload[0] & 0x00FF0000) >> 16);
 					unsigned short valueCount = ((payload[0] & 0xFF000000) >> 24);
 					commExecCommand(classId, channel, index, valueCount, &payload[1]); // classId, channel, index, valuecount, values[]
 				}
@@ -428,18 +428,18 @@ void spiProcessRxData(void) {
 
 void spiPushValueToTxBuffer(unsigned int value) {
 	#if USE_SPI_TXD_MODE == 0
-		// check for buffer-overflow
-		int next_head = spiTxRingBuffer.head + 1;
-		if (next_head >= SPI_TX_BUFFER_SIZE) {
-			next_head -= SPI_TX_BUFFER_SIZE;
-		}
-		if (next_head != spiTxRingBuffer.tail) {
-			// no overlow -> store data
-			spiTxRingBuffer.buffer[spiTxRingBuffer.head] = value;
-			spiTxRingBuffer.head = next_head;
-		}else{
-			// buffer-overflow -> reject new data
-		}
+	// check for buffer-overflow
+	int next_head = spiTxRingBuffer.head + 1;
+	if (next_head >= SPI_TX_BUFFER_SIZE) {
+		next_head -= SPI_TX_BUFFER_SIZE;
+	}
+	if (next_head != spiTxRingBuffer.tail) {
+		// no overlow -> store data
+		spiTxRingBuffer.buffer[spiTxRingBuffer.head] = value;
+		spiTxRingBuffer.head = next_head;
+	} else {
+		// buffer-overflow -> reject new data
+	}
 	#endif
 }
 

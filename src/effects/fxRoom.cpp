@@ -52,7 +52,7 @@ fxRoom::fxRoom(int fxSlot, float* bufIn[], float* bufOut[], int channelMode) : f
 }
 
 fxRoom::~fxRoom() {
-    // destructor
+	// destructor
 }
 
 void fxRoom::rxData(float data[], int len) {

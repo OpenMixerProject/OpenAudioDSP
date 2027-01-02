@@ -24,7 +24,11 @@ static void feed(void) {
 			seed = seed * 1664525u + 1013904223u;
 			int value = (int)seed >> 3; /* about -18 dBFS */
 			int* dst = &audioRxBuf[(BUFFER_COUNT * BUFFER_SIZE * tdm) + offset + i];
-			if (tdm < TDM_INPUTS_FPGA) { *dst = value; } else { *(float*)dst = (float)value; }
+			if (tdm < TDM_INPUTS_FPGA) {
+				*dst = value;
+			} else {
+				*(float*)dst = (float)value;
+			}
 		}
 	}
 }
@@ -46,8 +50,16 @@ static void run(const char* name) {
 }
 
 static void setCompressor(int channel, int index) {
-	fparam[0] = -30.0f; fparam[1] = 0.66f; fparam[2] = 1.0f; fparam[3] = 0.05f; fparam[4] = 10; fparam[5] = 0.01f; fparam[6] = 1.0f;
-	fparam[7] = 1.0f; fparam[8] = 5.0f; fparam[9] = 0.3f;
+	fparam[0] = -30.0f;
+	fparam[1] = 0.66f;
+	fparam[2] = 1.0f;
+	fparam[3] = 0.05f;
+	fparam[4] = 10;
+	fparam[5] = 0.01f;
+	fparam[6] = 1.0f;
+	fparam[7] = 1.0f;
+	fparam[8] = 5.0f;
+	fparam[9] = 0.3f;
 	cmd('c', channel, index, 10);
 }
 
@@ -58,9 +70,11 @@ int main(void) {
 
 	/* basic mixer: 1:1 routing, faders at 0 dB, no processing */
 	for (int ch = 0; ch < 64; ch++) {
-		fparam[0] = fparam[1] = fparam[2] = fparam[3] = 1.0f; fparam[4] = 0.5f;
+		fparam[0] = fparam[1] = fparam[2] = fparam[3] = 1.0f;
+		fparam[4] = 0.5f;
 		cmd('v', ch, 0, 5);
-		param[0] = ch + 1; param[1] = TAP_INPUT;
+		param[0] = ch + 1;
+		param[1] = TAP_INPUT;
 		cmd('r', ch, 0, 2);
 		param[1] = TAP_POST_FADER;
 		cmd('r', ch, 1, 2);
@@ -75,11 +89,18 @@ int main(void) {
 
 	for (int ch = 0; ch < 48; ch++) {
 		for (int i = 0; i < 21; i++) fparam[i] = 0.01f;
-		fparam[0] = 1.0f; fparam[20] = 1.0f;
+		fparam[0] = 1.0f;
+		fparam[20] = 1.0f;
 		cmd('e', ch, 'e', 21);
 		fparam[10] = 1.0f;
 		cmd('e', ch, 'l', 11);
-		fparam[0] = -10.0f; fparam[1] = -20.0f; fparam[2] = 0.05f; fparam[3] = 10; fparam[4] = 0.01f; fparam[5] = 1.0f; fparam[6] = 1.0f;
+		fparam[0] = -10.0f;
+		fparam[1] = -20.0f;
+		fparam[2] = 0.05f;
+		fparam[3] = 10;
+		fparam[4] = 0.01f;
+		fparam[5] = 1.0f;
+		fparam[6] = 1.0f;
 		cmd('g', ch, 0, 7);
 		param[0] = 1 + (ch ^ 1);
 		cmd('g', ch, 'k', 1);
@@ -89,7 +110,8 @@ int main(void) {
 
 	for (int bus = 0; bus < 25; bus++) {
 		for (int i = 0; i < 31; i++) fparam[i] = 0.01f;
-		fparam[0] = 1.0f; fparam[30] = 1.0f;
+		fparam[0] = 1.0f;
+		fparam[30] = 1.0f;
 		cmd('e', bus, 'b', 31);
 		setCompressor(bus, 'b');
 	}

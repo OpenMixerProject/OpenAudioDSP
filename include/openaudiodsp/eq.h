@@ -23,9 +23,9 @@ extern "C" {
  * No allocation, coefficient conversion or state reset.
  * Zero channels accesses no pointers. Requires the SHARC compiler and ADI SDK. */
 void eqProcessBatch(
-    float samples[][OPENAUDIODSP_EQ_BLOCK_SAMPLES],
-    const bool enabled[], const float pm coefficients[], float states[],
-    int channelCount, int bandCount);
+	float samples[][OPENAUDIODSP_EQ_BLOCK_SAMPLES],
+	const bool enabled[], const float pm coefficients[], float states[],
+	int channelCount, int bandCount);
 
 #ifdef __cplusplus
 }
